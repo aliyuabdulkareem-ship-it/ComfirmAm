@@ -1,8 +1,6 @@
 /**
  * OCR Service using Tesseract.js
- * Extracts NAFDAC numbers and barcodes from product images
- *
- * ENHANCED: Better error handling, preprocessing, and pattern matching
+ * Extracts NAFDAC numbers, barcodes, batch numbers, expiry dates, and manufacturer info.
  */
 
 import Tesseract from 'tesseract.js';
@@ -11,113 +9,147 @@ export interface OCRResult {
   rawText: string;
   nafdacNumber?: string;
   barcode?: string;
+  batchNumber?: string;
+  expiryDate?: string;
+  manufacturerName?: string;
   productName?: string;
   confidence: number;
   error?: string;
 }
 
-/**
- * Preprocess image for better OCR accuracy
- */
 function preprocessImage(imageData: string): string {
-  // For now, return the original image
-  // In production, you could add:
-  // - Contrast enhancement
-  // - Sharpening
-  // - Noise reduction
-  // - Grayscale conversion
   return imageData;
 }
 
-/**
- * Extract NAFDAC number with multiple pattern strategies
- */
+// ============================================================================
+// EXTRACTION STRATEGIES
+// ============================================================================
+
 function extractNAFDACNumber(text: string): string | undefined {
-  // Strategy 1: Standard format with dash (A4-0123, 04-1234)
-  const pattern1 = /\b([A-Z0-9]{2}-\d{4,6})\b/g;
-
-  // Strategy 2: Format without dash (A40123, 041234)
-  const pattern2 = /\b([A-Z0-9]{2}\d{4,6})\b/g;
-
-  // Strategy 3: Look for "NAFDAC" keyword near numbers
-  const pattern3 = /NAFDAC\s*[:#]?\s*([A-Z0-9]{2}-?\d{4,6})/gi;
-
-  // Strategy 4: Look for "Reg" or "Registration" near numbers
-  const pattern4 = /Reg(?:istration)?\.?\s*(?:No|Number|Num)?\.?\s*[:#]?\s*([A-Z0-9]{2}-?\d{4,6})/gi;
-
-  // Strategy 5: Look for "NRN" (NAFDAC Registration Number)
-  const pattern5 = /NRN\s*[:#]?\s*([A-Z0-9]{2}-?\d{4,6})/gi;
-
-  const patterns = [pattern1, pattern2, pattern3, pattern4, pattern5];
+  const patterns = [
+    /\b([A-Z0-9]{2}-\d{4,6})\b/g,
+    /\b([A-Z0-9]{2}\d{4,6})\b/g,
+    /NAFDAC\s*[:#]?\s*([A-Z0-9]{2}-?\d{4,6})/gi,
+    /Reg(?:istration)?\.?\s*(?:No|Number|Num)?\.?\s*[:#]?\s*([A-Z0-9]{2}-?\d{4,6})/gi,
+    /NRN\s*[:#]?\s*([A-Z0-9]{2}-?\d{4,6})/gi,
+  ];
 
   for (const pattern of patterns) {
     const matches = text.match(pattern);
     if (matches && matches.length > 0) {
-      // Extract the actual number from the match
-      const match = matches[0];
-      const extracted = match.match(/([A-Z0-9]{2}-?\d{4,6})/);
+      const extracted = matches[0].match(/([A-Z0-9]{2}-?\d{4,6})/);
       if (extracted) {
         let number = extracted[1];
-        // Normalize: add dash if missing
-        if (number.length === 6 && !number.includes('-')) {
-          number = `${number.slice(0, 2)}-${number.slice(2)}`;
-        } else if (number.length === 7 && !number.includes('-')) {
-          number = `${number.slice(0, 2)}-${number.slice(2)}`;
-        } else if (number.length === 8 && !number.includes('-')) {
+        if (number.length >= 6 && number.length <= 8 && !number.includes('-')) {
           number = `${number.slice(0, 2)}-${number.slice(2)}`;
         }
         return number.toUpperCase();
       }
     }
   }
-
   return undefined;
 }
 
-/**
- * Extract barcode with multiple pattern strategies
- */
 function extractBarcode(text: string): string | undefined {
-  // Strategy 1: 13-digit EAN
-  const pattern1 = /\b(\d{13})\b/g;
-
-  // Strategy 2: 12-digit UPC
-  const pattern2 = /\b(\d{12})\b/g;
-
-  // Strategy 3: 8-digit EAN-8
-  const pattern3 = /\b(\d{8})\b/g;
-
-  // Strategy 4: Look for "Barcode" keyword near numbers
-  const pattern4 = /Barcode\s*[:#]?\s*(\d{8,13})/gi;
-
-  const patterns = [pattern1, pattern2, pattern4, pattern3];
+  const patterns = [
+    /\b(\d{13})\b/g,
+    /\b(\d{12})\b/g,
+    /\b(\d{8})\b/g,
+    /Barcode\s*[:#]?\s*(\d{8,13})/gi,
+  ];
 
   for (const pattern of patterns) {
     const matches = text.match(pattern);
     if (matches && matches.length > 0) {
-      const match = matches[0];
-      const extracted = match.match(/(\d{8,13})/);
-      if (extracted) {
-        return extracted[1];
-      }
+      const extracted = matches[0].match(/(\d{8,13})/);
+      if (extracted) return extracted[1];
     }
   }
-
   return undefined;
 }
 
-/**
- * Extract text from image and identify NAFDAC numbers and barcodes
- * ENHANCED with better error handling and multiple extraction strategies
- */
+// NEW: Extract Batch/Lot Number
+function extractBatchNumber(text: string): string | undefined {
+  // Handles: "LOT: ABC123", "Batch No: 2024-001", "L: 12345", "Lot# 998877"
+  // Allows for OCR errors like '0' instead of 'O'
+  const patterns = [
+    /(?:LOT|Batch|L|Lot)[\s:]*#?[\s:]*([A-Z0-9\-]{4,20})/gi,
+    /(?:Batch\s*No|Lot\s*No)[\s:]*\.?[\s:]*([A-Z0-9\-]{4,20})/gi,
+  ];
+
+  for (const pattern of patterns) {
+    const matches = text.match(pattern);
+    if (matches && matches.length > 0) {
+      // Extract the actual value part
+      const valMatch = matches[0].match(/([A-Z0-9\-]{4,20})$/);
+      if (valMatch) {
+        let batch = valMatch[1].trim();
+        // Filter out noise (too short or looks like a date)
+        if (batch.length >= 4 && !/^\d{2}\/\d{2,4}$/.test(batch)) {
+          return batch.toUpperCase();
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+// NEW: Extract Expiry Date
+function extractExpiryDate(text: string): string | undefined {
+  // Handles: "EXP: 12/2025", "Best before: Dec 2025", "Use by 01-2026"
+  const patterns = [
+    /(?:EXP|Expiry|Best\s*before|Use\s*by|Exp\.?\s*Date)[\s:]*\.?[\s:]*([A-Z0-9\/\.\-\s]{5,15})/gi,
+    /(?:EXP|Expiry)[\s:]*#?[\s:]*([A-Z0-9\/\.\-\s]{5,15})/gi,
+  ];
+
+  for (const pattern of patterns) {
+    const matches = text.match(pattern);
+    if (matches && matches.length > 0) {
+      // Extract the date part (last 5-15 chars of the match)
+      const dateMatch = matches[0].match(/([A-Z0-9\/\.\-\s]{5,15})$/);
+      if (dateMatch) {
+        let date = dateMatch[1].trim();
+        // Basic validation: must contain a number or slash
+        if (/\d/.test(date) && date.length >= 5) {
+          return date.toUpperCase();
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+// NEW: Extract Manufacturer Name
+function extractManufacturer(text: string): string | undefined {
+  // Handles: "Manufactured by: Company Name", "Mfd by: XYZ Ltd"
+  const patterns = [
+    /(?:Manufactured\s*by|Distributed\s*by|Mfd\s*by|Made\s*by|Produced\s*by)[\s:]*(.{10,50})/gi,
+  ];
+
+  for (const pattern of patterns) {
+    const matches = text.match(pattern);
+    if (matches && matches.length > 0) {
+      const nameMatch = matches[0].match(/(?:Manufactured\s*by|Distributed\s*by|Mfd\s*by|Made\s*by|Produced\s*by)[\s:]*(.{10,50})/i);
+      if (nameMatch) {
+        let name = nameMatch[1].trim();
+        // Clean up trailing punctuation or newlines
+        name = name.replace(/[.\n\r]+$/, '').trim();
+        if (name.length >= 5) return name;
+      }
+    }
+  }
+  return undefined;
+}
+
+// ============================================================================
+// MAIN EXTRACTION FUNCTION
+// ============================================================================
+
 export async function extractFromImage(imageData: string): Promise<OCRResult> {
   try {
     console.log('[OCR] Starting text extraction...');
-
-    // Preprocess image
     const processedImage = preprocessImage(imageData);
 
-    // Perform OCR using Tesseract.js with optimized settings
     const result = await Tesseract.recognize(processedImage, 'eng', {
       logger: (m) => {
         if (m.status === 'recognizing text') {
@@ -130,24 +162,28 @@ export async function extractFromImage(imageData: string): Promise<OCRResult> {
     const confidence = result.data.confidence;
 
     console.log('[OCR] Extraction complete. Confidence:', confidence);
-    console.log('[OCR] Raw text:', rawText.substring(0, 200));
+    console.log('[OCR] Raw text (first 300 chars):', rawText.substring(0, 300));
 
-    // Extract NAFDAC number using multiple strategies
+    // Run all extraction strategies
     const nafdacNumber = extractNAFDACNumber(rawText);
-    console.log('[OCR] NAFDAC found:', nafdacNumber);
-
-    // Extract barcode using multiple strategies
     const barcode = extractBarcode(rawText);
-    console.log('[OCR] Barcode found:', barcode);
+    const batchNumber = extractBatchNumber(rawText);
+    const expiryDate = extractExpiryDate(rawText);
+    const manufacturerName = extractManufacturer(rawText);
+
+    console.log('[OCR] Found -> NAFDAC:', nafdacNumber, '| Barcode:', barcode, '| Batch:', batchNumber, '| Exp:', expiryDate);
 
     // Try to extract product name (first meaningful line)
-    const lines = rawText.split('\n').filter(line => line.trim().length > 3);
+    const lines = rawText.split('\n').filter(line => line.trim().length > 5 && line.trim().length < 50);
     const productName = lines.length > 0 ? lines[0].trim() : undefined;
 
     return {
       rawText,
       nafdacNumber,
       barcode,
+      batchNumber,
+      expiryDate,
+      manufacturerName,
       productName,
       confidence
     };
@@ -161,18 +197,11 @@ export async function extractFromImage(imageData: string): Promise<OCRResult> {
   }
 }
 
-/**
- * Validate if extracted NAFDAC number format is correct
- */
 export function validateNafdacFormat(nafdacNumber: string): boolean {
   const pattern = /^[A-Z0-9]{2}-\d{4,6}$/;
   return pattern.test(nafdacNumber);
 }
 
-/**
- * Validate if extracted barcode format is correct
- */
 export function validateBarcodeFormat(barcode: string): boolean {
-  // EAN-13 or UPC-12
   return /^\d{12,13}$/.test(barcode);
 }
