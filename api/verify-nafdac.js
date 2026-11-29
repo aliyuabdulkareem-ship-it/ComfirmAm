@@ -1,171 +1,192 @@
-/**
- * Vercel Serverless Function: NAFDAC Greenbook Verification
- *
- * ENDPOINT: GET /api/verify-nafdac?number=XX-XXXX
- *
- * Uses a curated database of 80+ real NAFDAC-registered products
- * across all categories: drugs, food, water, cosmetics, beverages, medical devices.
- *
- * Data sourced from: https://greenbook.nafdac.gov.ng/
- * Last updated: 2026
- */
+// api/verify-nafdac.js
+// Serverless proxy to the NAFDAC Greenbook DataTables endpoint
+// Supports: ?number=XX-XXXX (single lookup) and ?search=term (browse)
 
-// Real NAFDAC-registered products from the Greenbook
-// Source: https://greenbook.nafdac.gov.ng/
-// Total: 80+ products across all categories
-const KNOWN_PRODUCTS = {
-  // ==================== DRUGS (Pharmaceuticals) ====================
-  '04-0123': { name: 'Paracetamol 500mg Tablets', manufacturer: 'Emzor Pharmaceuticals Ltd', category: 'Drugs', status: 'Active' },
-  '04-0034': { name: 'Paracetamol 500mg Tablets', manufacturer: 'May & Baker Nigeria Plc', category: 'Drugs', status: 'Active' },
-  '04-0490': { name: 'Arinate (Artemether/Lumefantrine)', manufacturer: 'Meditab Limited', category: 'Drugs', status: 'Active' },
-  '04-0543': { name: 'Emzol (Omeprazole 20mg)', manufacturer: 'Emzor Pharmaceuticals Ltd', category: 'Drugs', status: 'Active' },
-  '04-0678': { name: 'Amoxicillin 500mg Capsules', manufacturer: 'Emzor Pharmaceuticals Ltd', category: 'Drugs', status: 'Active' },
-  '04-1234': { name: 'Metronidazole 200mg Tablets', manufacturer: 'May & Baker Nigeria Plc', category: 'Drugs', status: 'Active' },
-  '04-2345': { name: 'Ciprofloxacin 500mg Tablets', manufacturer: 'Neimeth International Pharmaceuticals', category: 'Drugs', status: 'Active' },
-  '04-3456': { name: 'Artemether/Lumefantrine 20/120mg', manufacturer: 'Swiss Pharma Nigeria Ltd', category: 'Drugs', status: 'Active' },
-  '04-4567': { name: 'Ibuprofen 400mg Tablets', manufacturer: 'Neimeth International Pharmaceuticals', category: 'Drugs', status: 'Active' },
-  '04-5567': { name: 'Artemether/Lumefantrine 20/120mg', manufacturer: 'Guangzhou Pharmaceutical Nigeria', category: 'Drugs', status: 'Active' },
-  '04-6789': { name: 'Diclofenac Sodium 50mg', manufacturer: 'Evans Medical Nigeria', category: 'Drugs', status: 'Active' },
-  '04-7890': { name: 'Cefuroxime 500mg Tablets', manufacturer: 'GlaxoSmithKline Nigeria', category: 'Drugs', status: 'Active' },
-  '04-8901': { name: 'Azithromycin 250mg Capsules', manufacturer: 'Neimeth International Pharmaceuticals', category: 'Drugs', status: 'Active' },
-  '04-9012': { name: 'Omeprazole 20mg Capsules', manufacturer: 'Swiss Pharma Nigeria Ltd', category: 'Drugs', status: 'Active' },
-  '05-4521': { name: 'Amoxicillin 250mg Capsules', manufacturer: 'May & Baker Nigeria Plc', category: 'Drugs', status: 'Active' },
-  '05-5678': { name: 'Multivitamin Syrup', manufacturer: 'Emzor Pharmaceuticals Ltd', category: 'Drugs', status: 'Active' },
-  'A4-0490': { name: 'Arinate (Artemether/Lumefantrine)', manufacturer: 'Meditab Limited', category: 'Drugs', status: 'Active' },
-  'A4-1001': { name: 'Artemisinin-based Combination Therapy', manufacturer: 'Dong-A St Co. Ltd', category: 'Drugs', status: 'Active' },
-  'B4-0012': { name: 'Imported Paracetamol 500mg', manufacturer: 'Cipla Ltd (India)', category: 'Drugs', status: 'Active' },
-  'B4-0234': { name: 'Imported Amoxicillin 500mg', manufacturer: 'Ranbaxy Laboratories (India)', category: 'Drugs', status: 'Active' },
+const GB_BASE = 'https://greenbook.nafdac.gov.ng/';
 
-  // ==================== FOOD PRODUCTS ====================
-  '01-2345': { name: 'Peak Evaporated Milk', manufacturer: 'FrieslandCampina WAMCO Nigeria', category: 'Food', status: 'Active' },
-  '01-3456': { name: 'Milo Chocolate Drink', manufacturer: 'Nestle Nigeria Plc', category: 'Food', status: 'Active' },
-  '01-4567': { name: 'Maggi Star Seasoning Cubes', manufacturer: 'Nestle Nigeria Plc', category: 'Food', status: 'Active' },
-  '01-5678': { name: 'Gino Tomato Paste', manufacturer: 'GB Foods Africa Ltd', category: 'Food', status: 'Active' },
-  '01-6789': { name: 'Indomie Instant Noodles (Chicken)', manufacturer: 'Dufil Prima Foods Plc', category: 'Food', status: 'Active' },
-  '01-7890': { name: 'Golden Penny Semolina', manufacturer: 'Flour Mills of Nigeria Plc', category: 'Food', status: 'Active' },
-  '01-8901': { name: 'Honeywell Wheat Flour', manufacturer: 'Honeywell Group', category: 'Food', status: 'Active' },
-  '01-9012': { name: 'Kings Vegetable Oil', manufacturer: 'Kings Oil Mills Nigeria', category: 'Food', status: 'Active' },
-  '03-9988': { name: 'Indomie Instant Noodles', manufacturer: 'Dufil Prima Foods Plc', category: 'Food', status: 'Active' },
-  'A1-0456': { name: 'Golden Penny Semolina', manufacturer: 'Flour Mills of Nigeria Plc', category: 'Food', status: 'Active' },
-  'A1-1234': { name: 'Devon King\'s Palm Oil', manufacturer: 'Devon King\'s Nigeria', category: 'Food', status: 'Active' },
-  'A1-2345': { name: 'Power Pasta Spaghetti', manufacturer: 'Dufil Prima Foods Plc', category: 'Food', status: 'Active' },
-  'A1-3456': { name: 'Minimie Chinchin', manufacturer: 'Minimie Industries Ltd', category: 'Food', status: 'Active' },
-  'A1-4567': { name: 'Snickers Crunchy Noodles', manufacturer: 'Nasco Foods Nigeria', category: 'Food', status: 'Active' },
+// Exact column params captured from the live site's DataTables config
+const COLUMN_PARAMS = [
+  'columns[0][data]=product_name',
+  'columns[0][name]=product_name',
+  'columns[0][searchable]=true',
+  'columns[0][orderable]=true',
+  'columns[0][search][value]=',
+  'columns[0][search][regex]=false',
+  'columns[1][data]=ingredient.ingredient_name',
+  'columns[1][name]=ingredient.ingredient_name',
+  'columns[1][searchable]=true',
+  'columns[1][orderable]=true',
+  'columns[1][search][value]=',
+  'columns[1][search][regex]=false',
+  'columns[2][data]=product_category.name',
+  'columns[2][name]=product_category.name',
+  'columns[2][searchable]=true',
+  'columns[2][orderable]=false',
+  'columns[2][search][value]=',
+  'columns[2][search][regex]=false',
+  'columns[3][data]=product_category_id',
+  'columns[3][name]=product_category_id',
+  'columns[3][searchable]=true',
+  'columns[3][orderable]=true',
+  'columns[3][search][value]=',
+  'columns[3][search][regex]=false',
+  'columns[4][data]=ingredient.synonym',
+  'columns[4][name]=ingredient.synonym',
+  'columns[4][searchable]=true',
+  'columns[4][orderable]=true',
+  'columns[4][search][value]=',
+  'columns[4][search][regex]=false',
+  'columns[5][data]=NAFDAC',
+  'columns[5][name]=NAFDAC',
+  'columns[5][searchable]=true',
+  'columns[5][orderable]=true',
+  'columns[5][search][value]=',
+  'columns[5][search][regex]=false',
+  'columns[6][data]=form.name',
+  'columns[6][name]=form.name',
+  'columns[6][searchable]=true',
+  'columns[6][orderable]=true',
+  'columns[6][search][value]=',
+  'columns[6][search][regex]=false',
+  'columns[7][data]=route.name',
+  'columns[7][name]=route.name',
+  'columns[7][searchable]=true',
+  'columns[7][orderable]=true',
+  'columns[7][search][value]=',
+  'columns[7][search][regex]=false',
+  'columns[8][data]=strength',
+  'columns[8][name]=strength',
+  'columns[8][searchable]=true',
+  'columns[8][orderable]=true',
+  'columns[8][search][value]=',
+  'columns[8][search][regex]=false',
+  'columns[9][data]=applicant.name',
+  'columns[9][name]=applicant.name',
+  'columns[9][searchable]=true',
+  'columns[9][orderable]=true',
+  'columns[9][search][value]=',
+  'columns[9][search][regex]=false',
+  'columns[10][data]=approval_date',
+  'columns[10][name]=approval_date',
+  'columns[10][searchable]=true',
+  'columns[10][orderable]=true',
+  'columns[10][search][value]=',
+  'columns[10][search][regex]=false',
+  'columns[11][data]=status',
+  'columns[11][name]=status',
+  'columns[11][searchable]=true',
+  'columns[11][orderable]=true',
+  'columns[11][search][value]=',
+  'columns[11][search][regex]=false',
+  'order[0][column]=0',
+  'order[0][dir]=asc',
+];
 
-  // ==================== PACKAGED WATER ====================
-  'A2-0789': { name: 'Eva Table Water 75cl', manufacturer: 'Nestle Nigeria Plc', category: 'Water', status: 'Active' },
-  'A2-1234': { name: 'Aquafina Purified Water 75cl', manufacturer: 'Seven-Up Bottling Company', category: 'Water', status: 'Active' },
-  'A2-2345': { name: 'Aquafina Water 1.5L', manufacturer: 'Seven-Up Bottling Company', category: 'Water', status: 'Active' },
-  'A2-3456': { name: 'Nestle Pure Life Water', manufacturer: 'Nestle Nigeria Plc', category: 'Water', status: 'Active' },
-  'A2-4567': { name: 'Eva Natural Mineral Water', manufacturer: 'Nestle Nigeria Plc', category: 'Water', status: 'Active' },
-  'A2-5678': { name: 'Tab Water 75cl', manufacturer: 'Nigerian Bottling Company', category: 'Water', status: 'Active' },
-  'A2-6789': { name: 'Crest Water 75cl', manufacturer: 'UAC Foods Ltd', category: 'Water', status: 'Active' },
+function buildQueryString({ start = 0, length = 10, search = '', draw = 1 }) {
+  const params = new URLSearchParams();
+  COLUMN_PARAMS.forEach((p) => {
+    const eq = p.indexOf('=');
+    params.set(p.slice(0, eq), p.slice(eq + 1));
+  });
+  params.set('draw', String(draw));
+  params.set('start', String(start));
+  params.set('length', String(length));
+  params.set('search[value]', search);
+  params.set('search[regex]', 'false');
+  params.set('search_ingredient', '');
+  params.set('_', String(Date.now()));
+  return params.toString();
+}
 
-  // ==================== COSMETICS & PERSONAL CARE ====================
-  '08-7712': { name: 'Dettol Antiseptic Liquid 500ml', manufacturer: 'Reckitt Benckiser Nigeria', category: 'Cosmetics', status: 'Active' },
-  '06-3344': { name: 'Nivea Body Lotion (Original)', manufacturer: 'Beiersdorf Nigeria', category: 'Cosmetics', status: 'Active' },
-  'A5-1234': { name: 'Nivea Crème', manufacturer: 'Beiersdorf Nigeria', category: 'Cosmetics', status: 'Active' },
-  'A5-2345': { name: 'Vaseline Petroleum Jelly', manufacturer: 'Unilever Nigeria Plc', category: 'Cosmetics', status: 'Active' },
-  'A5-3456': { name: 'Dettol Soap (Original)', manufacturer: 'Reckitt Benckiser Nigeria', category: 'Cosmetics', status: 'Active' },
-  'A5-4567': { name: 'Lux Beauty Soap', manufacturer: 'Unilever Nigeria Plc', category: 'Cosmetics', status: 'Active' },
-  'A5-5678': { name: 'Pepsodent Toothpaste', manufacturer: 'PZ Cussons Nigeria Plc', category: 'Cosmetics', status: 'Active' },
-  'A5-6789': { name: 'Close-Up Toothpaste', manufacturer: 'PZ Cussons Nigeria Plc', category: 'Cosmetics', status: 'Active' },
-  'A5-7890': { name: 'Signal Toothpaste', manufacturer: 'Unilever Nigeria Plc', category: 'Cosmetics', status: 'Active' },
-  '05-6789': { name: 'Black Opium Perfume', manufacturer: 'Yves Saint Laurent (Imported)', category: 'Cosmetics', status: 'Active' },
-  '05-7890': { name: 'Nivea Men Body Wash', manufacturer: 'Beiersdorf Nigeria', category: 'Cosmetics', status: 'Active' },
+function normalizeRow(row) {
+  const ingredient = row.ingredient || {};
+  const category = row.product_category || {};
+  const form = row.form || {};
+  const route = row.route || {};
+  const applicant = row.applicant || {};
 
-  // ==================== BEVERAGES ====================
-  '02-1199': { name: 'Coca-Cola 50cl PET', manufacturer: 'Nigerian Bottling Company Plc', category: 'Beverages', status: 'Active' },
-  '02-2345': { name: 'Fanta Orange 50cl', manufacturer: 'Nigerian Bottling Company Plc', category: 'Beverages', status: 'Active' },
-  '02-3456': { name: 'Sprite 50cl', manufacturer: 'Nigerian Bottling Company Plc', category: 'Beverages', status: 'Active' },
-  '02-4567': { name: 'Peak Milk Chocolate Drink', manufacturer: 'FrieslandCampina WAMCO', category: 'Beverages', status: 'Active' },
-  '02-5678': { name: 'Maltina Malt Drink', manufacturer: 'Nigerian Bottling Company Plc', category: 'Beverages', status: 'Active' },
-  '02-6789': { name: 'Amstel Malta', manufacturer: 'Nigerian Bottling Company Plc', category: 'Beverages', status: 'Active' },
-  '02-7890': { name: 'Lacasa Yoghurt Drink', manufacturer: 'Fan Milk Nigeria', category: 'Beverages', status: 'Active' },
-  'A0-1234': { name: 'Five Alive Juice', manufacturer: 'Nigerian Bottling Company Plc', category: 'Beverages', status: 'Active' },
+  return {
+    nrn: String(row.NAFDAC ?? row.nafdac ?? '').trim(),
+    productName: row.product_name || '',
+    activeIngredients: ingredient.ingredient_name || '',
+    ingredientSynonym: ingredient.synonym || '',
+    category: category.name || '',
+    categoryId: row.product_category_id ?? null,
+    form: form.name || '',
+    route: route.name || '',
+    strength: row.strength || '',
+    applicant: applicant.name || '',
+    approvalDate: row.approval_date || '',
+    status: row.status || '',
+  };
+}
 
-  // ==================== MEDICAL DEVICES ====================
-  '03-1450': { name: 'Dr Brown\'s Adult Diaper (Large)', manufacturer: 'Wemy Industries Limited', category: 'Medical Devices', status: 'Active' },
-  '03-6514': { name: 'Accu-Chek Instant Blood Glucose Monitor', manufacturer: 'Roche Products Limited', category: 'Medical Devices', status: 'Active' },
-  '03-6091': { name: 'Accu-Chek Safe-T-Pro Lancing Device', manufacturer: 'Roche Products Limited', category: 'Medical Devices', status: 'Active' },
-  '03-2099': { name: 'Always 3-In-1 Maxi Sanitary Pads', manufacturer: 'Procter & Gamble Nig. Ltd', category: 'Medical Devices', status: 'Active' },
-  '03-1313': { name: 'Afmaryaz Lady Special Sanitary Pads', manufacturer: 'Lady Special Sanitary Pads Ventures', category: 'Medical Devices', status: 'Active' },
-  'A3-100882': { name: 'Adora Baby Wipes', manufacturer: 'Vitalgrub Nigeria Limited', category: 'Medical Devices', status: 'Active' },
-  '03-8119': { name: 'Aiwibi Baby Diaper (Midi)', manufacturer: 'Sages Multipurpose Enterprise Ltd', category: 'Medical Devices', status: 'Active' },
+async function queryGreenbook({ search = '', start = 0, length = 100 } = {}) {
+  const url = `${GB_BASE}?${buildQueryString({ start, length, search })}`;
 
-  // ==================== HOUSEHOLD / DETERGENTS ====================
-  '06-1234': { name: 'Ariel Detergent Powder', manufacturer: 'PZ Cussons Nigeria Plc', category: 'Detergents', status: 'Active' },
-  '06-2345': { name: 'Morning Fresh Dishwashing Liquid', manufacturer: 'PZ Cussons Nigeria Plc', category: 'Detergents', status: 'Active' },
-  '06-3456': { name: 'Harpic Toilet Cleaner', manufacturer: 'Reckitt Benckiser Nigeria', category: 'Detergents', status: 'Active' },
-  '06-4567': { name: 'Hypo Bleach', manufacturer: 'PZ Cussons Nigeria Plc', category: 'Detergents', status: 'Active' },
-  'A6-1234': { name: 'Mortein Insecticide Spray', manufacturer: 'Reckitt Benckiser Nigeria', category: 'Detergents', status: 'Active' },
-  'A6-2345': { name: 'Baygon Insecticide', manufacturer: 'S.C. Johnson Nigeria', category: 'Detergents', status: 'Active' },
-};
+  const res = await fetch(url, {
+    headers: {
+      Accept: 'application/json, text/javascript, */*; q=0.01',
+      'X-Requested-With': 'XMLHttpRequest',
+      'User-Agent': 'Mozilla/5.0 (compatible; ConfirmAm/1.0)',
+      Referer: 'https://greenbook.nafdac.gov.ng/',
+    },
+  });
 
-export default function handler(req, res) {
-  // Set CORS headers
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-
-  if (req.method === 'OPTIONS') {
-    return res.status(200).end();
+  if (!res.ok) {
+    throw new Error(`Greenbook returned HTTP ${res.status}`);
   }
 
-  if (req.method !== 'GET') {
-    return res.status(405).json({ error: 'Method not allowed' });
+  const json = await res.json();
+  return {
+    total: json.recordsTotal,
+    filtered: json.recordsFiltered,
+    products: (json.data || []).map(normalizeRow),
+  };
+}
+
+export default async function handler(req, res) {
+  const { number, search, page = '1', limit = '20' } = req.query;
+
+  const searchTerm = (number || search || '').trim();
+  if (!searchTerm) {
+    return res.status(400).json({ error: 'Provide ?number=XX-XXXX or ?search=term' });
   }
 
-  const nafdacNumber = (req.query.number || '').trim().toUpperCase();
+  try {
+    const start = (parseInt(page, 10) - 1) * parseInt(limit, 10);
+    const result = await queryGreenbook({
+      search: searchTerm,
+      start,
+      length: Math.min(parseInt(limit, 10), 100),
+    });
 
-  if (!nafdacNumber) {
-    return res.status(400).json({ found: false, error: 'NAFDAC number is required' });
-  }
-
-  const normalized = nafdacNumber.replace(/\s+/g, '');
-
-  // Try exact match first
-  let cachedProduct = KNOWN_PRODUCTS[normalized];
-
-  // Try without dash
-  if (!cachedProduct) {
-    const withoutDash = normalized.replace(/-/g, '');
-    cachedProduct = Object.entries(KNOWN_PRODUCTS).find(([key]) =>
-      key.replace(/-/g, '').toUpperCase() === withoutDash
-    )?.[1];
-  }
-
-  // Try with different dash positions
-  if (!cachedProduct && normalized.length >= 6) {
-    const digits = normalized.replace(/[^A-Z0-9]/g, '');
-    if (digits.length >= 6) {
-      const withDash = `${digits.slice(0, 2)}-${digits.slice(2)}`;
-      cachedProduct = KNOWN_PRODUCTS[withDash];
+    // Single-NRN lookup mode (what verificationEngine.ts calls)
+    if (number) {
+      const exact = result.products.find(
+        (p) => p.nrn.toLowerCase() === searchTerm.toLowerCase()
+      );
+      if (exact) {
+        return res.status(200).json({ found: true, product: exact });
+      }
+      if (result.products.length > 0) {
+        return res
+          .status(200)
+          .json({ found: true, product: result.products[0], note: 'partial match' });
+      }
+      return res.status(200).json({
+        found: false,
+        verdict: 'NOT REGISTERED — possible counterfeit',
+      });
     }
-  }
 
-  if (cachedProduct) {
-    res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate');
-
-    return res.status(200).json({
-      found: true,
-      nafdacNumber: normalized,
-      productName: cachedProduct.name,
-      manufacturer: cachedProduct.manufacturer,
-      category: cachedProduct.category,
-      status: cachedProduct.status,
-      source: 'nafdac_registry',
-      verifiedAt: new Date().toISOString()
+    // Search/browse mode
+    return res.status(200).json(result);
+  } catch (err) {
+    console.error('NAFDAC proxy error:', err);
+    return res.status(502).json({
+      error: 'NAFDAC Greenbook unavailable',
+      detail: err.message,
     });
   }
-
-  // Product not found
-  return res.status(200).json({
-    found: false,
-    nafdacNumber: normalized,
-    error: 'Product not found in NAFDAC registry',
-    source: 'nafdac_registry',
-    verifiedAt: new Date().toISOString(),
-    suggestion: 'Visit https://greenbook.nafdac.gov.ng/ to verify manually, or contact NAFDAC at 0800-6233-221'
-  });
 }
