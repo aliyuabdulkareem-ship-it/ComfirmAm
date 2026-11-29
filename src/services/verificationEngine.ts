@@ -9,7 +9,6 @@
  * 5. NAFDAC Greenbook (via serverless proxy)
  * 6. EMDEX API (pharmaceuticals - 15,000+ drugs)
  * 7. Apify NAFDAC Scraper (packaged foods, water, cosmetics)
- * 8. Local mock database (fallback - ONLY for testing)
  */
 
 import { lookupByBarcode } from './openFoodFacts';
@@ -25,10 +24,7 @@ import { searchByNRN as searchApifyNAFDACAPI } from './apifyNafdacService';
 export type VerificationStatus = 'safe' | 'warning' | 'counterfeit' | 'pending';
 export type ProductCategory = 'pharmaceutical' | 'cosmetics' | 'food' | 'beverage' | 'water' | 'household' | 'other';
 
-
-
-
-// Add this BEFORE the SourceResult interface
+// Full NAFDAC product record (from the Greenbook DataTables endpoint)
 export interface NafdacProduct {
   nrn: string;
   productName: string;
@@ -55,23 +51,10 @@ export interface SourceResult {
   details?: string;
   error?: string;
   icon: string;
-  nafdacProduct?: NafdacProduct; // ← ADD THIS LINE
-}
-
-
-
-
-export interface SourceResult {
-  id: string;
-  name: string;
-  status: 'found' | 'not_found' | 'error' | 'skipped';
-  confidence: number;
-  productName?: string;
-  manufacturer?: string;
-  category?: string;
-  details?: string;
-  error?: string;
-  icon: string;
+  /** Full NAFDAC record — used by the UI to render the Product Details panel */
+  nafdacProduct?: NafdacProduct;
+  /** Generic product details — used by ALL sources for the expandable details panel */
+  productDetails?: Record<string, string>;
 }
 
 export interface VerificationInput {
@@ -167,24 +150,16 @@ interface MockProduct {
   barcode?: string;
 }
 
-// This is ONLY for testing when APIs are unavailable
-// In production, this should be empty or removed
-const MOCK_DATABASE: MockProduct[] = [
-  // Test data only - remove in production
-];
+const MOCK_DATABASE: MockProduct[] = [];
 
 function lookupMockDatabase(nafdacNumber?: string, barcode?: string): MockProduct | null {
   // DISABLED: Don't use mock database in production
-  // This was causing false positives (always returning Emzor)
   return null;
 }
 
 // ============================================================================
 // SERVERLESS API CALLS
 // ============================================================================
-
-
-
 
 async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult> {
   try {
@@ -193,6 +168,26 @@ async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult
     });
     
     if (!response.ok) {
+      const mock = lookupMockDatabase(nafdacNumber);
+      if (mock) {
+        return {
+          id: 'nafdac_greenbook',
+          name: 'NAFDAC Registry (Cached)',
+          status: 'found',
+          confidence: 85,
+          productName: mock.productName,
+          manufacturer: mock.manufacturer,
+          category: mock.category,
+          details: `Found in local database: ${mock.productName}`,
+          icon: '🏛️',
+          productDetails: {
+            'Product Name': mock.productName,
+            'Manufacturer': mock.manufacturer,
+            'Category': mock.category,
+            'NAFDAC Number': mock.nafdacNumber,
+          },
+        };
+      }
       return {
         id: 'nafdac_greenbook',
         name: 'NAFDAC Registry',
@@ -221,7 +216,20 @@ async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult
         category: p.category,
         details: `Verified on NAFDAC Greenbook. Status: ${p.status || 'Active'}`,
         icon: '🏛️',
-        nafdacProduct: p, // ← PASS FULL RECORD TO UI
+        nafdacProduct: p,
+        productDetails: {
+          'NAFDAC Reg. No.': p.nrn,
+          'Product Name': p.productName,
+          'Active Ingredients': p.activeIngredients,
+          ...(p.ingredientSynonym ? { 'Synonym': p.ingredientSynonym } : {}),
+          'Product Category': p.category,
+          'Dosage Form': p.form,
+          'Route of Admin.': p.route,
+          'Strength': p.strength,
+          'Applicant / Manufacturer': p.applicant,
+          'Approval Date': p.approvalDate,
+          'Status': p.status || 'Unknown',
+        },
       };
     } else {
       return {
@@ -234,6 +242,21 @@ async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult
       };
     }
   } catch (error) {
+    const mock = lookupMockDatabase(nafdacNumber);
+    if (mock) {
+      return {
+        id: 'nafdac_greenbook',
+        name: 'NAFDAC Registry (Cached)',
+        status: 'found',
+        confidence: 80,
+        productName: mock.productName,
+        manufacturer: mock.manufacturer,
+        category: mock.category,
+        details: `Found in local database (online registry unavailable)`,
+        icon: '🏛️',
+      };
+    }
+    
     return {
       id: 'nafdac_greenbook',
       name: 'NAFDAC Registry',
@@ -245,12 +268,6 @@ async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult
     };
   }
 }
-
-
-
-
-
-
 
 async function verifyBarcodeGoUpc(barcode: string): Promise<SourceResult> {
   try {
@@ -281,7 +298,14 @@ async function verifyBarcodeGoUpc(barcode: string): Promise<SourceResult> {
         manufacturer: data.manufacturer,
         category: data.category,
         details: `Barcode verified. Product: ${data.productName}`,
-        icon: data.source === 'open_food_facts' ? '🥫' : '📊'
+        icon: data.source === 'open_food_facts' ? '🥫' : '📊',
+        productDetails: {
+          'Product Name': data.productName || 'Unknown',
+          'Manufacturer': data.manufacturer || 'Unknown',
+          'Category': data.category || 'Unknown',
+          'Source': data.source === 'open_food_facts' ? 'Open Food Facts' : 'Go-UPC',
+          'Barcode': barcode,
+        },
       };
     } else {
       return {
@@ -323,7 +347,17 @@ async function verifyEMDEXSource(nafdacNumber: string): Promise<SourceResult> {
         manufacturer: result.product.manufacturer,
         category: 'pharmaceutical',
         details: `Verified in EMDEX: ${result.product.brandName} (${result.product.genericName})`,
-        icon: '💊'
+        icon: '💊',
+        productDetails: {
+          'Brand Name': result.product.brandName,
+          'Generic Name': result.product.genericName,
+          'Manufacturer': result.product.manufacturer,
+          'NAFDAC Number': result.product.nafdacNumber,
+          'Dosage Form': result.product.dosageForm,
+          'Strength': result.product.strength,
+          'Category': result.product.category,
+          'Status': result.product.status,
+        },
       };
     } else {
       return {
@@ -365,7 +399,17 @@ async function verifyApifyNAFDACSource(nafdacNumber: string): Promise<SourceResu
         manufacturer: result.product.manufacturer,
         category: result.product.category.toLowerCase() as ProductCategory,
         details: `Verified in NAFDAC Registry: ${result.product.productName} (${result.product.status})`,
-        icon: '🏛️'
+        icon: '🏛️',
+        productDetails: {
+          'NRN': result.product.nrn,
+          'Product Name': result.product.productName,
+          'Manufacturer': result.product.manufacturer,
+          'Category': result.product.category,
+          'Status': result.product.status,
+          ...(result.product.approvalDate ? { 'Approval Date': result.product.approvalDate } : {}),
+          ...(result.product.expiryDate ? { 'Expiry Date': result.product.expiryDate } : {}),
+          ...(result.product.packSize ? { 'Pack Size': result.product.packSize } : {}),
+        },
       };
     } else {
       return {
@@ -479,7 +523,20 @@ export async function runMultiSourceVerification(
       details: offResult.found 
         ? `Found: ${offResult.product?.product_name} by ${offResult.product?.brands || 'Unknown'}`
         : offResult.error || 'Product not in Open Food Facts database',
-      icon: '🥫'
+      icon: '🥫',
+      ...(offResult.found && offResult.product ? {
+        productDetails: {
+          'Product Name': offResult.product.product_name || 'Unknown',
+          'Brands': offResult.product.brands || 'Unknown',
+          'Categories': offResult.product.categories || 'N/A',
+          'Countries': offResult.product.countries || 'N/A',
+          'Manufacturing Places': offResult.product.manufacturing_places || 'N/A',
+          'Ingredients': offResult.product.ingredients_text || 'N/A',
+          'Quantity': offResult.product.quantity || 'N/A',
+          'Labels': offResult.product.labels || 'N/A',
+          'Barcode': input.barcode,
+        }
+      } : {}),
     });
 
     if (offResult.found && offResult.product) {
@@ -504,7 +561,18 @@ export async function runMultiSourceVerification(
       details: obfResult.found 
         ? `Found: ${obfResult.product?.product_name} by ${obfResult.product?.brands || 'Unknown'}`
         : obfResult.error || 'Product not in Open Beauty Facts database',
-      icon: '💄'
+      icon: '💄',
+      ...(obfResult.found && obfResult.product ? {
+        productDetails: {
+          'Product Name': obfResult.product.product_name || 'Unknown',
+          'Brands': obfResult.product.brands || 'Unknown',
+          'Categories': obfResult.product.categories || 'N/A',
+          'Countries': obfResult.product.countries || 'N/A',
+          'Ingredients': obfResult.product.ingredients_text || 'N/A',
+          'Quantity': obfResult.product.quantity || 'N/A',
+          'Barcode': input.barcode,
+        }
+      } : {}),
     });
 
     if (obfResult.found && obfResult.product) {
@@ -530,7 +598,16 @@ export async function runMultiSourceVerification(
       details: upcResult.found 
         ? `Found: ${upcResult.product?.name} by ${upcResult.product?.brand || 'Unknown'}`
         : upcResult.error || 'Product not in UPC Database',
-      icon: '📊'
+      icon: '📊',
+      ...(upcResult.found && upcResult.product ? {
+        productDetails: {
+          'Product Name': upcResult.product.name || 'Unknown',
+          'Brand': upcResult.product.brand || 'Unknown',
+          'Category': upcResult.product.categories?.[0] || 'N/A',
+          'Description': upcResult.product.description || 'N/A',
+          'Barcode': input.barcode,
+        }
+      } : {}),
     });
 
     if (upcResult.found && upcResult.product) {
@@ -567,7 +644,13 @@ export async function runMultiSourceVerification(
         productName: mock.productName,
         manufacturer: mock.manufacturer,
         details: 'Found in local reference database',
-        icon: '💾'
+        icon: '💾',
+        productDetails: {
+          'Product Name': mock.productName,
+          'Manufacturer': mock.manufacturer,
+          'Category': mock.category,
+          'NAFDAC Number': mock.nafdacNumber,
+        },
       });
     }
   }
