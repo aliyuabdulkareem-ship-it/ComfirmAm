@@ -903,7 +903,12 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
   );
 };
 
+
+
+
 const SourceCard: React.FC<{ source: SourceResult }> = ({ source }) => {
+  const [expanded, setExpanded] = useState(false);
+
   const statusConfig = {
     found: { bg: 'bg-green-50', border: 'border-green-200', badge: 'bg-green-100 text-green-700', label: 'Found' },
     not_found: { bg: 'bg-gray-50', border: 'border-gray-200', badge: 'bg-gray-100 text-gray-600', label: 'Not Found' },
@@ -912,24 +917,85 @@ const SourceCard: React.FC<{ source: SourceResult }> = ({ source }) => {
   };
 
   const config = statusConfig[source.status];
+  const p = source.nafdacProduct;
+
+  // Status pill colors
+  const nafdacStatusConfig: Record<string, string> = {
+    active: 'bg-green-100 text-green-800 border-green-200',
+    expired: 'bg-red-100 text-red-800 border-red-200',
+    revoked: 'bg-red-100 text-red-800 border-red-200',
+    cancelled: 'bg-red-100 text-red-800 border-red-200',
+    'ongoing renewal': 'bg-amber-100 text-amber-800 border-amber-200',
+  };
+  const statusKey = (p?.status || '').toLowerCase();
+  const statusPill = Object.entries(nafdacStatusConfig).find(([k]) => statusKey.includes(k))?.[1]
+    ?? 'bg-gray-100 text-gray-700 border-gray-200';
+
+  // Helper component for detail rows
+  const DetailRow: React.FC<{ label: string; value?: string | number | null; mono?: boolean }> = ({ label, value, mono }) => {
+    if (!value) return null;
+    return (
+      <div className="flex flex-col sm:flex-row sm:items-start gap-1 py-2 border-b border-gray-100 last:border-0">
+        <span className="text-xs font-semibold text-gray-500 sm:w-40 sm:flex-shrink-0">{label}</span>
+        <span className={`text-sm text-gray-900 flex-1 ${mono ? 'font-mono' : ''}`}>{value}</span>
+      </div>
+    );
+  };
 
   return (
-    <div className={`${config.bg} border ${config.border} rounded-xl p-3`}>
-      <div className="flex items-center gap-2 mb-1">
-        <span className="text-lg">{source.icon}</span>
-        <span className="text-sm font-semibold text-gray-800 flex-1">{source.name}</span>
-        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${config.badge}`}>{config.label}</span>
-      </div>
-      <p className="text-xs text-gray-600 ml-7">{source.details}</p>
-      {source.productName && source.status === 'found' && (
-        <div className="ml-7 mt-1 text-xs text-gray-500">
-          <span className="font-medium">Product:</span> {source.productName}
-          {source.manufacturer && <span> • {source.manufacturer}</span>}
+    <div className={`${config.bg} border ${config.border} rounded-xl overflow-hidden`}>
+      {/* Header — always visible */}
+      <button
+        type="button"
+        onClick={() => p && setExpanded(!expanded)}
+        className={`w-full text-left p-3 ${p ? 'cursor-pointer' : 'cursor-default'}`}
+      >
+        <div className="flex items-center gap-2 mb-1">
+          <span className="text-lg">{source.icon}</span>
+          <span className="text-sm font-semibold text-gray-800 flex-1">{source.name}</span>
+          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${config.badge}`}>{config.label}</span>
+          {p && (
+            <span className={`text-xs transition-transform ${expanded ? 'rotate-180' : ''}`}>▾</span>
+          )}
+        </div>
+        <p className="text-xs text-gray-600 ml-7">{source.details}</p>
+        {source.productName && source.status === 'found' && (
+          <div className="ml-7 mt-1 text-xs text-gray-500">
+            <span className="font-medium">Product:</span> {source.productName}
+            {source.manufacturer && <span> • {source.manufacturer}</span>}
+          </div>
+        )}
+      </button>
+
+      {/* Expandable NAFDAC Product Details */}
+      {p && expanded && (
+        <div className="border-t border-gray-200 bg-white px-4 py-3">
+          <div className="flex items-center justify-between mb-2">
+            <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wide">Product Details</h4>
+            <span className={`text-[10px] px-2 py-0.5 rounded-full border font-semibold ${statusPill}`}>
+              {p.status || 'Unknown'}
+            </span>
+          </div>
+
+          <DetailRow label="NAFDAC Reg. No." value={p.nrn} mono />
+          <DetailRow label="Product Name" value={p.productName} />
+          <DetailRow label="Active Ingredients" value={p.activeIngredients} />
+          {p.ingredientSynonym && <DetailRow label="Synonym" value={p.ingredientSynonym} />}
+          <DetailRow label="Product Category" value={p.category} />
+          <DetailRow label="Dosage Form" value={p.form} />
+          <DetailRow label="Route of Admin." value={p.route} />
+          <DetailRow label="Strength" value={p.strength} />
+          <DetailRow label="Applicant / Manufacturer" value={p.applicant} />
+          <DetailRow label="Approval Date" value={p.approvalDate} />
         </div>
       )}
     </div>
   );
 };
+
+
+
+
 
 // ============================================================================
 // MAIN APP
