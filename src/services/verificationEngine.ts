@@ -25,6 +25,42 @@ import { searchByNRN as searchApifyNAFDACAPI } from './apifyNafdacService';
 export type VerificationStatus = 'safe' | 'warning' | 'counterfeit' | 'pending';
 export type ProductCategory = 'pharmaceutical' | 'cosmetics' | 'food' | 'beverage' | 'water' | 'household' | 'other';
 
+
+
+
+// Add this BEFORE the SourceResult interface
+export interface NafdacProduct {
+  nrn: string;
+  productName: string;
+  activeIngredients: string;
+  ingredientSynonym?: string;
+  category: string;
+  categoryId?: number | null;
+  form: string;
+  route: string;
+  strength: string;
+  applicant: string;
+  approvalDate: string;
+  status: string;
+}
+
+export interface SourceResult {
+  id: string;
+  name: string;
+  status: 'found' | 'not_found' | 'error' | 'skipped';
+  confidence: number;
+  productName?: string;
+  manufacturer?: string;
+  category?: string;
+  details?: string;
+  error?: string;
+  icon: string;
+  nafdacProduct?: NafdacProduct; // ← ADD THIS LINE
+}
+
+
+
+
 export interface SourceResult {
   id: string;
   name: string;
@@ -147,6 +183,9 @@ function lookupMockDatabase(nafdacNumber?: string, barcode?: string): MockProduc
 // SERVERLESS API CALLS
 // ============================================================================
 
+
+
+
 async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult> {
   try {
     const response = await fetch(`/api/verify-nafdac?number=${encodeURIComponent(nafdacNumber)}`, {
@@ -154,20 +193,6 @@ async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult
     });
     
     if (!response.ok) {
-      const mock = lookupMockDatabase(nafdacNumber);
-      if (mock) {
-        return {
-          id: 'nafdac_greenbook',
-          name: 'NAFDAC Registry (Cached)',
-          status: 'found',
-          confidence: 85,
-          productName: mock.productName,
-          manufacturer: mock.manufacturer,
-          category: mock.category,
-          details: `Found in local database: ${mock.productName}`,
-          icon: '🏛️'
-        };
-      }
       return {
         id: 'nafdac_greenbook',
         name: 'NAFDAC Registry',
@@ -180,17 +205,23 @@ async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult
 
     const data = await response.json();
     
-    if (data.found) {
+    if (data.found && data.product) {
+      const p = data.product as NafdacProduct;
+      const statusLower = (p.status || '').toLowerCase();
+      const isExpired = statusLower.includes('expired') || statusLower.includes('revoked') || statusLower.includes('cancelled');
+      const isOngoing = statusLower.includes('ongoing') || statusLower.includes('renewal');
+
       return {
         id: 'nafdac_greenbook',
         name: 'NAFDAC Greenbook',
         status: 'found',
-        confidence: 95,
-        productName: data.productName,
-        manufacturer: data.manufacturer,
-        category: data.category,
-        details: `Verified on NAFDAC Greenbook. Status: ${data.status || 'Active'}`,
-        icon: '🏛️'
+        confidence: isExpired ? 30 : isOngoing ? 70 : 95,
+        productName: p.productName,
+        manufacturer: p.applicant,
+        category: p.category,
+        details: `Verified on NAFDAC Greenbook. Status: ${p.status || 'Active'}`,
+        icon: '🏛️',
+        nafdacProduct: p, // ← PASS FULL RECORD TO UI
       };
     } else {
       return {
@@ -203,21 +234,6 @@ async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult
       };
     }
   } catch (error) {
-    const mock = lookupMockDatabase(nafdacNumber);
-    if (mock) {
-      return {
-        id: 'nafdac_greenbook',
-        name: 'NAFDAC Registry (Cached)',
-        status: 'found',
-        confidence: 80,
-        productName: mock.productName,
-        manufacturer: mock.manufacturer,
-        category: mock.category,
-        details: `Found in local database (online registry unavailable)`,
-        icon: '🏛️'
-      };
-    }
-    
     return {
       id: 'nafdac_greenbook',
       name: 'NAFDAC Registry',
@@ -229,6 +245,12 @@ async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult
     };
   }
 }
+
+
+
+
+
+
 
 async function verifyBarcodeGoUpc(barcode: string): Promise<SourceResult> {
   try {
