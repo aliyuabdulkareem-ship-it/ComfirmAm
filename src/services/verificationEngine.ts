@@ -9,6 +9,7 @@
  * 5. NAFDAC Greenbook (via serverless proxy)
  * 6. EMDEX API (pharmaceuticals - 15,000+ drugs)
  * 7. Apify NAFDAC Scraper (packaged foods, water, cosmetics)
+ * 8. Camera OCR (batch number, expiry date, manufacturer extraction)
  */
 
 import { lookupByBarcode } from './openFoodFacts';
@@ -61,6 +62,10 @@ export interface VerificationInput {
   nafdacNumber?: string;
   barcode?: string;
   productName?: string;
+  // Camera OCR-extracted fields
+  batchNumber?: string;
+  expiryDate?: string;
+  ocrManufacturer?: string;
 }
 
 export interface VerificationResult {
@@ -71,6 +76,10 @@ export interface VerificationResult {
   category?: ProductCategory;
   nafdacNumber?: string;
   barcode?: string;
+  // Camera OCR-extracted fields passed to UI
+  batchNumber?: string;
+  expiryDate?: string;
+  ocrManufacturer?: string;
   sources: SourceResult[];
   timestamp: Date;
   recommendations: string[];
@@ -707,6 +716,10 @@ export async function runMultiSourceVerification(
     category,
     nafdacNumber: input.nafdacNumber,
     barcode: input.barcode,
+    // Camera OCR-extracted fields passed to UI
+    batchNumber: input.batchNumber,
+    expiryDate: input.expiryDate,
+    ocrManufacturer: input.ocrManufacturer,
     sources,
     timestamp: new Date(),
     recommendations,
