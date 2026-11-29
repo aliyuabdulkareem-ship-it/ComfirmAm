@@ -1,1139 +1,758 @@
 /**
- * ConfirmAm - Multi-Source Counterfeit Product Detection
- * Complete Single-File Application
- *
- * FEATURES:
- * - Camera capture (FIXED: video element always in DOM)
- * - NAFDAC number verification
- * - Barcode verification
- * - Multi-source results (NAFDAC, Open Food Facts, Go-UPC)
- * - Desktop & Mobile responsive design
+ * Multi-Source Verification Engine
+ * 
+ * Coordinates verification across multiple data sources:
+ * 1. Open Food Facts API (free, works for food/beverages)
+ * 2. Open Beauty Facts API (free, works for cosmetics)
+ * 3. UPC Database (free, barcode lookup)
+ * 4. Go-UPC API (barcode lookup via serverless proxy)
+ * 5. NAFDAC Greenbook (via serverless proxy)
+ * 6. EMDEX API (pharmaceuticals - 15,000+ drugs)
+ * 7. Apify NAFDAC Scraper (packaged foods, water, cosmetics)
  */
 
-import React, { useRef, useState, useCallback, useEffect } from 'react';
-import {
-  Camera, Keyboard, Shield, AlertTriangle, CheckCircle, Info,
-  X, RefreshCw, Upload, Zap, ArrowLeft, Scan, FileSearch, Database,
-  Phone, ExternalLink, Home, Search, AlertCircle, XCircle,
-  Barcode, Globe
-} from 'lucide-react';
-import {
-  runMultiSourceVerification,
-  validateNafdacFormat,
-  VerificationResult,
-  VerificationInput,
-  SourceResult,
-  VerificationStatus
-} from './services/verificationEngine';
-import { extractFromImage } from './services/ocrService';
-
-type AppScreen = 'home' | 'camera' | 'processing' | 'results' | 'manual' | 'barcode';
-type ProcessingStage = 'analyzing' | 'extracting' | 'verifying' | 'completing';
+import { lookupByBarcode } from './openFoodFacts';
+import { lookupBeautyByBarcode } from './openBeautyFactsService';
+import { lookupBuycottByBarcode } from './buycottService';
+import { verifyByNafdac as searchEMDEXAPI } from './emdexService';
+import { searchByNRN as searchApifyNAFDACAPI } from './apifyNafdacService';
 
 // ============================================================================
-// HOME SCREEN
+// TYPES
 // ============================================================================
 
-const HomeScreen: React.FC<{ onNavigate: (screen: AppScreen) => void }> = ({ onNavigate }) => (
-  <div className="min-h-screen bg-gradient-to-b from-emerald-50 via-white to-emerald-50/30">
-    {/* Desktop wrapper */}
-    <div className="md:max-w-2xl md:mx-auto md:py-8">
-      <div className="md:bg-white md:rounded-3xl md:shadow-xl md:overflow-hidden">
-        {/* Header */}
-        <header className="bg-gradient-to-br from-emerald-700 to-emerald-800 text-white px-5 py-6 pb-8 md:rounded-t-3xl">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="w-12 h-12 bg-white/20 backdrop-blur rounded-2xl flex items-center justify-center">
-              <Shield className="w-7 h-7" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight">ConfirmAm</h1>
-              <p className="text-emerald-100 text-xs">Multi-Source Product Verifier</p>
-            </div>
-          </div>
-          <p className="text-emerald-50 text-sm leading-relaxed">
-            Verify products using NAFDAC registry, barcode databases, and global food APIs.
-          </p>
-        </header>
-
-        {/* Main Content */}
-        <main className="px-5 -mt-4 pb-8">
-          {/* Scan Product */}
-          <button
-            onClick={() => onNavigate('camera')}
-            className="w-full bg-white rounded-2xl shadow-md border border-gray-100 p-5 mb-3
-                       hover:shadow-lg hover:border-emerald-200 transition-all duration-200 text-left group"
-          >
-            <div className="flex items-start gap-4">
-              <div className="w-14 h-14 bg-gradient-to-br from-emerald-100 to-emerald-50 rounded-2xl
-                            flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
-                <Camera className="w-7 h-7 text-emerald-700" />
-              </div>
-              <div className="flex-1">
-                <h2 className="text-lg font-bold text-gray-900 mb-1">Scan Product</h2>
-                <p className="text-sm text-gray-600 leading-relaxed">
-                  Take a photo of product packaging for AI analysis.
-                </p>
-                <div className="flex items-center gap-1 mt-2 text-emerald-700 text-xs font-semibold">
-                  <span>Tap to start camera</span>
-                  <span>→</span>
-                </div>
-              </div>
-            </div>
-          </button>
-
-          {/* Enter NAFDAC Number */}
-          <button
-            onClick={() => onNavigate('manual')}
-            className="w-full bg-white rounded-2xl shadow-md border border-gray-100 p-5 mb-3
-                       hover:shadow-lg hover:border-blue-200 transition-all duration-200 text-left group"
-          >
-            <div className="flex items-start gap-4">
-              <div className="w-14 h-14 bg-gradient-to-br from-blue-100 to-blue-50 rounded-2xl
-                            flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
-                <Keyboard className="w-7 h-7 text-blue-700" />
-              </div>
-              <div className="flex-1">
-                <h2 className="text-lg font-bold text-gray-900 mb-1">Enter NAFDAC Number</h2>
-                <p className="text-sm text-gray-600 leading-relaxed">
-                  Verify against NAFDAC Greenbook registry.
-                </p>
-                <div className="flex items-center gap-1 mt-2 text-blue-700 text-xs font-semibold">
-                  <span>NAFDAC verification</span>
-                  <span>→</span>
-                </div>
-              </div>
-            </div>
-          </button>
-
-          {/* Scan Barcode */}
-          <button
-            onClick={() => onNavigate('barcode')}
-            className="w-full bg-white rounded-2xl shadow-md border border-gray-100 p-5 mb-6
-                       hover:shadow-lg hover:border-purple-200 transition-all duration-200 text-left group"
-          >
-            <div className="flex items-start gap-4">
-              <div className="w-14 h-14 bg-gradient-to-br from-purple-100 to-purple-50 rounded-2xl
-                            flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
-                <Barcode className="w-7 h-7 text-purple-700" />
-              </div>
-              <div className="flex-1">
-                <h2 className="text-lg font-bold text-gray-900 mb-1">Scan Barcode</h2>
-                <p className="text-sm text-gray-600 leading-relaxed">
-                  Check barcode against global product databases.
-                </p>
-                <div className="flex items-center gap-1 mt-2 text-purple-700 text-xs font-semibold">
-                  <span>Barcode verification</span>
-                  <span>→</span>
-                </div>
-              </div>
-            </div>
-          </button>
-
-          {/* Verification Sources */}
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 mb-4">
-            <h3 className="text-base font-bold text-gray-900 mb-3 flex items-center gap-2">
-              <Globe className="w-4 h-4 text-emerald-600" />
-              Verification Sources
-            </h3>
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 bg-green-100 rounded-xl flex items-center justify-center text-base">🏛️</div>
-                <div className="flex-1">
-                  <p className="text-sm font-semibold text-gray-800">NAFDAC Greenbook</p>
-                  <p className="text-xs text-gray-500">8,949+ registered products</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 bg-blue-100 rounded-xl flex items-center justify-center text-base">🥫</div>
-                <div className="flex-1">
-                  <p className="text-sm font-semibold text-gray-800">Open Food Facts</p>
-                  <p className="text-xs text-gray-500">4M+ food products globally</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 bg-purple-100 rounded-xl flex items-center justify-center text-base">📊</div>
-                <div className="flex-1">
-                  <p className="text-sm font-semibold text-gray-800">Barcode Database</p>
-                  <p className="text-xs text-gray-500">Global product lookup</p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Result Meanings */}
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 mb-6">
-            <h3 className="text-base font-bold text-gray-900 mb-3">Result Meanings</h3>
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 bg-green-100 rounded-xl flex items-center justify-center">
-                  <CheckCircle className="w-5 h-5 text-green-600" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-green-800">Verified / Safe</p>
-                  <p className="text-xs text-gray-500">Confirmed across multiple sources</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 bg-amber-100 rounded-xl flex items-center justify-center">
-                  <AlertTriangle className="w-5 h-5 text-amber-600" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-amber-800">Warning / Unverified</p>
-                  <p className="text-xs text-gray-500">Limited data, exercise caution</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 bg-red-100 rounded-xl flex items-center justify-center">
-                  <AlertTriangle className="w-5 h-5 text-red-600" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-red-800">Likely Counterfeit</p>
-                  <p className="text-xs text-gray-500">Do not use this product</p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <footer className="text-center pb-4">
-            <p className="text-xs text-gray-400">ConfirmAm v2.0 • Multi-Source Verification</p>
-            <p className="text-xs text-gray-400 mt-1">Results are advisory. Always consult professionals.</p>
-          </footer>
-        </main>
-      </div>
-    </div>
-  </div>
-);
-
-// ============================================================================
-// CAMERA CAPTURE (FIXED)
-// ============================================================================
-
-const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack: () => void }> = ({ onCapture, onBack }) => {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [capturedImage, setCapturedImage] = useState<string | null>(null);
-  const [cameraReady, setCameraReady] = useState(false);
-
-  // Initialize camera on mount
-  useEffect(() => {
-    let isMounted = true;
-
-    const initCamera = async () => {
-      try {
-        // Request camera access
-        const mediaStream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: 'environment' },
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
-          },
-          audio: false
-        });
-
-        if (!isMounted) {
-          mediaStream.getTracks().forEach(t => t.stop());
-          return;
-        }
-
-        streamRef.current = mediaStream;
-
-        // CRITICAL FIX: Video element must be in DOM before we set srcObject
-        // We wait a tick to ensure the video element is rendered
-        await new Promise(resolve => setTimeout(resolve, 50));
-
-        if (videoRef.current && isMounted) {
-          videoRef.current.srcObject = mediaStream;
-
-          // CRITICAL FIX: Explicitly call play() - don't rely on autoplay
-          try {
-            await videoRef.current.play();
-          } catch (playError) {
-            console.warn('[Camera] Play error:', playError);
-          }
-
-          // Wait for video to actually start playing
-          const waitForVideo = () => new Promise<void>((resolve) => {
-            if (!videoRef.current) { resolve(); return; }
-
-            if (videoRef.current.readyState >= 2) {
-              resolve();
-              return;
-            }
-
-            const onLoaded = () => {
-              resolve();
-              videoRef.current?.removeEventListener('loadeddata', onLoaded);
-            };
-
-            videoRef.current.addEventListener('loadeddata', onLoaded);
-
-            // Timeout fallback - resolve anyway after 2 seconds
-            setTimeout(() => {
-              resolve();
-              videoRef.current?.removeEventListener('loadeddata', onLoaded);
-            }, 2000);
-          });
-
-          await waitForVideo();
-
-          if (isMounted) {
-            setCameraReady(true);
-            setIsLoading(false);
-          }
-        }
-      } catch (err) {
-        if (!isMounted) return;
-
-        console.error('[Camera] Error:', err);
-
-        let errorMessage = 'Could not access camera.';
-        if (err instanceof DOMException) {
-          if (err.name === 'NotAllowedError') {
-            errorMessage = 'Camera permission denied. Please allow camera access in your browser settings and try again.';
-          } else if (err.name === 'NotFoundError') {
-            errorMessage = 'No camera found on this device. You can upload a photo instead.';
-          } else if (err.name === 'NotReadableError') {
-            errorMessage = 'Camera is being used by another app. Please close other apps and try again.';
-          }
-        }
-
-        setError(errorMessage);
-        setIsLoading(false);
-      }
-    };
-
-    initCamera();
-
-    return () => {
-      isMounted = false;
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(track => track.stop());
-        streamRef.current = null;
-      }
-    };
-  }, []);
-
-  const capturePhoto = useCallback(() => {
-    if (!videoRef.current || !canvasRef.current) return;
-
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-
-    // Use higher resolution for better OCR accuracy
-    canvas.width = video.videoWidth || 1920;
-    canvas.height = video.videoHeight || 1080;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    // Enable image smoothing for better quality
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-    // Higher quality JPEG (0.92 instead of 0.85)
-    const imageData = canvas.toDataURL('image/jpeg', 0.92);
-
-    console.log('[Camera] Photo captured. Size:', imageData.length, 'bytes');
-
-    // Stop camera after capture
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop());
-      streamRef.current = null;
-    }
-
-    setCapturedImage(imageData);
-    setCameraReady(false);
-  }, []);
-
-  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      setError('Please select an image file');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setError('Image too large (max 5MB)');
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const result = e.target?.result as string;
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(track => track.stop());
-        streamRef.current = null;
-      }
-      setCapturedImage(result);
-      setCameraReady(false);
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const retakePhoto = () => {
-    setCapturedImage(null);
-    setError(null);
-    setIsLoading(true);
-    // Re-init camera
-    setTimeout(() => {
-      window.location.reload();
-    }, 100);
-  };
-
-  return (
-    <div className="min-h-screen bg-black flex flex-col relative">
-      {/* Top Bar */}
-      <div className="absolute top-0 left-0 right-0 z-30 p-4 flex items-center justify-between safe-top">
-        <button
-          onClick={onBack}
-          className="w-11 h-11 bg-black/60 backdrop-blur-sm rounded-full flex items-center justify-center
-                     active:bg-black/80 transition-colors"
-          aria-label="Go back"
-        >
-          <ArrowLeft className="w-5 h-5 text-white" />
-        </button>
-        <span className="text-white text-sm font-medium bg-black/60 backdrop-blur-sm px-4 py-2 rounded-full">
-          Scan Product
-        </span>
-        <div className="w-11" />
-      </div>
-
-      {/* Camera View Area */}
-      <div className="flex-1 relative flex items-center justify-center overflow-hidden bg-black">
-        {/*
-          CRITICAL FIX: Video element is ALWAYS in the DOM.
-          We control visibility with opacity, not conditional rendering.
-          This ensures onloadedmetadata can fire properly.
-        */}
-        <video
-          ref={videoRef}
-          playsInline
-          muted
-          className="absolute inset-0 w-full h-full object-cover transition-opacity duration-300"
-          style={{
-            opacity: cameraReady && !capturedImage && !error ? 1 : 0,
-            zIndex: 1
-          }}
-        />
-
-        {/* Captured Image Preview */}
-        {capturedImage && (
-          <img
-            src={capturedImage}
-            alt="Captured product"
-            className="absolute inset-0 w-full h-full object-contain"
-            style={{ zIndex: 2 }}
-          />
-        )}
-
-        {/* Loading State */}
-        {isLoading && !error && !capturedImage && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black" style={{ zIndex: 3 }}>
-            <div className="text-center">
-              <div className="w-16 h-16 border-4 border-emerald-500/30 border-t-emerald-500 rounded-full animate-spin mx-auto mb-4" />
-              <p className="text-white text-sm">Starting camera...</p>
-              <p className="text-gray-400 text-xs mt-2">Please allow camera access if prompted</p>
-            </div>
-          </div>
-        )}
-
-        {/* Error State */}
-        {error && !capturedImage && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black px-6" style={{ zIndex: 3 }}>
-            <div className="text-center max-w-sm">
-              <div className="w-20 h-20 bg-gray-800 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Camera className="w-10 h-10 text-gray-500" />
-              </div>
-              <p className="text-white text-sm mb-6 leading-relaxed">{error}</p>
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                className="bg-emerald-600 text-white px-6 py-3 rounded-xl font-medium
-                           active:bg-emerald-700 transition-colors inline-flex items-center gap-2"
-              >
-                <Upload className="w-5 h-5" />
-                Upload Photo Instead
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Scanning Guide Overlay */}
-        {cameraReady && !capturedImage && !error && (
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none" style={{ zIndex: 4 }}>
-            <div className="w-72 h-72 md:w-80 md:h-80 border-2 border-white/40 rounded-3xl relative">
-              {/* Corner markers */}
-              <div className="absolute -top-1 -left-1 w-10 h-10 border-t-4 border-l-4 border-emerald-400 rounded-tl-2xl" />
-              <div className="absolute -top-1 -right-1 w-10 h-10 border-t-4 border-r-4 border-emerald-400 rounded-tr-2xl" />
-              <div className="absolute -bottom-1 -left-1 w-10 h-10 border-b-4 border-l-4 border-emerald-400 rounded-bl-2xl" />
-              <div className="absolute -bottom-1 -right-1 w-10 h-10 border-b-4 border-r-4 border-emerald-400 rounded-br-2xl" />
-
-              {/* Instruction */}
-              <div className="absolute -bottom-16 left-0 right-0 text-center">
-                <p className="text-white text-sm bg-black/70 backdrop-blur px-4 py-2 rounded-full inline-block">
-                  Position product label within frame
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Bottom Controls */}
-      <div className="bg-black/95 backdrop-blur-sm p-6 pb-8 safe-bottom" style={{ zIndex: 5 }}>
-        {capturedImage ? (
-          <div className="flex items-center justify-center gap-6">
-            <button
-              onClick={retakePhoto}
-              className="w-14 h-14 bg-gray-700 hover:bg-gray-600 rounded-full flex items-center justify-center transition-colors"
-              aria-label="Retake photo"
-            >
-              <RefreshCw className="w-6 h-6 text-white" />
-            </button>
-
-            <button
-              onClick={() => capturedImage && onCapture(capturedImage)}
-              className="w-20 h-20 bg-emerald-600 hover:bg-emerald-500 rounded-full flex items-center justify-center
-                         shadow-lg shadow-emerald-600/30 transition-all active:scale-95"
-              aria-label="Analyze product"
-            >
-              <Zap className="w-8 h-8 text-white" />
-            </button>
-
-            <button
-              onClick={onBack}
-              className="w-14 h-14 bg-gray-700 hover:bg-gray-600 rounded-full flex items-center justify-center transition-colors"
-              aria-label="Cancel"
-            >
-              <X className="w-6 h-6 text-white" />
-            </button>
-          </div>
-        ) : !error && cameraReady ? (
-          <div className="flex items-center justify-center gap-6">
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className="w-14 h-14 bg-gray-700 hover:bg-gray-600 rounded-full flex items-center justify-center transition-colors"
-              aria-label="Upload photo"
-            >
-              <Upload className="w-6 h-6 text-white" />
-            </button>
-
-            <button
-              onClick={capturePhoto}
-              className="w-20 h-20 bg-white rounded-full flex items-center justify-center
-                         shadow-lg transition-all active:scale-95"
-              aria-label="Take photo"
-            >
-              <div className="w-16 h-16 bg-white rounded-full border-4 border-gray-300
-                            flex items-center justify-center">
-                <Camera className="w-7 h-7 text-gray-700" />
-              </div>
-            </button>
-
-            <div className="w-14" />
-          </div>
-        ) : null}
-
-        {!capturedImage && !error && cameraReady && (
-          <p className="text-center text-gray-400 text-xs mt-4">
-            Make sure the product label is clearly visible and well-lit
-          </p>
-        )}
-      </div>
-
-      {/* Hidden elements */}
-      <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        onChange={handleFileUpload}
-        className="hidden"
-        aria-hidden="true"
-      />
-    </div>
-  );
-};
-
-// ============================================================================
-// BARCODE ENTRY
-// ============================================================================
-
-const BarcodeEntry: React.FC<{ onSubmit: (barcode: string) => void; onBack: () => void }> = ({ onSubmit, onBack }) => {
-  const [barcode, setBarcode] = useState('');
-  const [error, setError] = useState<string | null>(null);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = barcode.replace(/[\s-]/g, '');
-
-    if (!clean) { setError('Please enter a barcode number'); return; }
-    if (clean.length < 8 || clean.length > 14) { setError('Barcode should be 8-14 digits'); return; }
-    if (!/^\d+$/.test(clean)) { setError('Barcode should contain only numbers'); return; }
-
-    onSubmit(clean);
-  };
-
-  return (
-    <div className="min-h-screen bg-gradient-to-b from-purple-50 to-white">
-      <div className="md:max-w-2xl md:mx-auto md:py-8">
-        <div className="md:bg-white md:rounded-3xl md:shadow-xl md:overflow-hidden">
-          <header className="bg-gradient-to-br from-purple-700 to-purple-800 text-white px-5 py-4 pb-6 md:rounded-t-3xl">
-            <div className="flex items-center gap-3 mb-4">
-              <button onClick={onBack} className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center active:bg-white/30">
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-              <h1 className="text-lg font-bold">Barcode Verification</h1>
-            </div>
-            <p className="text-purple-100 text-sm">Enter the barcode number found on the product packaging.</p>
-          </header>
-
-          <main className="px-5 -mt-3 pb-8">
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="bg-white rounded-2xl shadow-md border border-gray-100 p-5">
-                <label className="block text-sm font-semibold text-gray-800 mb-2">Barcode Number *</label>
-                <input
-                  type="text"
-                  value={barcode}
-                  onChange={(e) => { setBarcode(e.target.value.replace(/\D/g, '')); setError(null); }}
-                  placeholder="e.g., 6156000100158"
-                  maxLength={14}
-                  className={`w-full px-4 py-3.5 text-lg font-mono border-2 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 ${error ? 'border-red-300 bg-red-50' : 'border-gray-200 bg-gray-50'}`}
-                  autoComplete="off"
-                  inputMode="numeric"
-                />
-                {error && <div className="flex items-center gap-2 mt-2 text-red-600"><AlertCircle className="w-4 h-4" /><span className="text-xs">{error}</span></div>}
-                <p className="text-xs text-gray-500 mt-2">Usually 13 digits (EAN) or 12 digits (UPC) found near the barcode stripes</p>
-              </div>
-
-              <button type="submit" disabled={!barcode} className={`w-full py-4 rounded-xl font-bold text-lg flex items-center justify-center gap-2 transition-all ${barcode ? 'bg-purple-600 text-white shadow-lg shadow-purple-600/20 hover:bg-purple-500 active:scale-[0.98]' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}`}>
-                <Search className="w-5 h-5" />Verify Barcode
-              </button>
-            </form>
-
-            <div className="bg-purple-50 border border-purple-100 rounded-2xl p-4 mt-6 mb-4">
-              <p className="text-xs text-purple-800 font-medium mb-2">Example Barcodes (tap to try):</p>
-              <div className="flex flex-wrap gap-2">
-                {['6156000100158', '5449000000996', '7613034262288'].map(code => (
-                  <button key={code} type="button" onClick={() => setBarcode(code)} className="px-3 py-1.5 bg-white border border-purple-200 rounded-lg text-xs font-mono text-purple-700 hover:bg-purple-50">{code}</button>
-                ))}
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 mb-4">
-              <h3 className="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
-                <Info className="w-4 h-4 text-gray-500" />Where to Find the Barcode
-              </h3>
-              <div className="space-y-2">
-                <p className="text-xs text-gray-600">• On the back or side of packaging</p>
-                <p className="text-xs text-gray-600">• Below the black and white stripes</p>
-                <p className="text-xs text-gray-600">• Usually 12-13 digits long</p>
-                <p className="text-xs text-gray-600">• Different from the NAFDAC number</p>
-              </div>
-            </div>
-          </main>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-// ============================================================================
-// MANUAL NAFDAC ENTRY
-// ============================================================================
-
-const ManualCheck: React.FC<{ onSubmit: (nafdacNumber: string) => void; onBack: () => void }> = ({ onSubmit, onBack }) => {
-  const [nafdacNumber, setNafdacNumber] = useState('');
-  const [error, setError] = useState<string | null>(null);
-
-  const handleNafdacChange = (value: string) => {
-    const cleaned = value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
-    if (cleaned.length > 2 && !cleaned.includes('-') && cleaned.length <= 10) {
-      setNafdacNumber(`${cleaned.slice(0, 2)}-${cleaned.slice(2)}`);
-    } else {
-      setNafdacNumber(cleaned);
-    }
-    setError(null);
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!nafdacNumber.trim()) { setError('Please enter a NAFDAC number'); return; }
-    const validation = validateNafdacFormat(nafdacNumber);
-    if (!validation.valid) { setError('Invalid format. Use: A4-0123 or 04-1234'); return; }
-    onSubmit(nafdacNumber.trim());
-  };
-
-  return (
-    <div className="min-h-screen bg-gradient-to-b from-blue-50 to-white">
-      <div className="md:max-w-2xl md:mx-auto md:py-8">
-        <div className="md:bg-white md:rounded-3xl md:shadow-xl md:overflow-hidden">
-          <header className="bg-gradient-to-br from-blue-700 to-blue-800 text-white px-5 py-4 pb-6 md:rounded-t-3xl">
-            <div className="flex items-center gap-3 mb-4">
-              <button onClick={onBack} className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center active:bg-white/30">
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-              <h1 className="text-lg font-bold">NAFDAC Verification</h1>
-            </div>
-            <p className="text-blue-100 text-sm">Enter the NAFDAC registration number from product packaging.</p>
-          </header>
-
-          <main className="px-5 -mt-3 pb-8">
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="bg-white rounded-2xl shadow-md border border-gray-100 p-5">
-                <label className="block text-sm font-semibold text-gray-800 mb-2">NAFDAC Registration Number *</label>
-                <input type="text" value={nafdacNumber} onChange={(e) => handleNafdacChange(e.target.value)} placeholder="e.g., A4-0123" maxLength={10} className={`w-full px-4 py-3.5 text-lg font-mono border-2 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 ${error ? 'border-red-300 bg-red-50' : 'border-gray-200 bg-gray-50'}`} autoComplete="off" />
-                {error && <div className="flex items-center gap-2 mt-2 text-red-600"><AlertCircle className="w-4 h-4" /><span className="text-xs">{error}</span></div>}
-                <p className="text-xs text-gray-500 mt-2">Format: XX-XXXX (e.g., A4-0123, 04-1234, B4-5678)</p>
-              </div>
-
-              <button type="submit" disabled={!nafdacNumber} className={`w-full py-4 rounded-xl font-bold text-lg flex items-center justify-center gap-2 transition-all ${nafdacNumber ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20 hover:bg-blue-500 active:scale-[0.98]' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}`}>
-                <Search className="w-5 h-5" />Verify Product
-              </button>
-            </form>
-
-            <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4 mt-6 mb-4">
-              <p className="text-xs text-blue-800 font-medium mb-2">Example NAFDAC Numbers (tap to try):</p>
-              <div className="flex flex-wrap gap-2">
-                {['A4-0123', '04-0123', '01-2345', 'A2-0789', '08-7712'].map(num => (
-                  <button key={num} type="button" onClick={() => handleNafdacChange(num)} className="px-3 py-1.5 bg-white border border-blue-200 rounded-lg text-sm font-mono text-blue-700 hover:bg-blue-50">{num}</button>
-                ))}
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 mb-4">
-              <h3 className="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
-                <Info className="w-4 h-4 text-gray-500" />NAFDAC Number Prefixes
-              </h3>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="bg-gray-50 rounded-lg p-2"><span className="font-mono font-bold text-blue-700">01/A1</span> Food</div>
-                <div className="bg-gray-50 rounded-lg p-2"><span className="font-mono font-bold text-blue-700">02/A2</span> Water</div>
-                <div className="bg-gray-50 rounded-lg p-2"><span className="font-mono font-bold text-blue-700">03/A3</span> Medical Devices</div>
-                <div className="bg-gray-50 rounded-lg p-2"><span className="font-mono font-bold text-blue-700">04/A4</span> Drugs (Local)</div>
-                <div className="bg-gray-50 rounded-lg p-2"><span className="font-mono font-bold text-blue-700">05/A5</span> Cosmetics</div>
-                <div className="bg-gray-50 rounded-lg p-2"><span className="font-mono font-bold text-blue-700">B4</span> Drugs (Imported)</div>
-              </div>
-            </div>
-          </main>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-// ============================================================================
-// PROCESSING SCREEN
-// ============================================================================
-
-const ProcessingScreen: React.FC<{ stage: ProcessingStage; currentSource?: string }> = ({ stage, currentSource }) => {
-  const STAGES = [
-    { id: 'analyzing', label: 'Analyzing Input', icon: Scan },
-    { id: 'extracting', label: 'Checking Sources', icon: FileSearch },
-    { id: 'verifying', label: 'Verifying Product', icon: Database },
-    { id: 'completing', label: 'Generating Results', icon: CheckCircle },
-  ];
-
-  const currentIndex = STAGES.findIndex(s => s.id === stage);
-  const CurrentIcon = STAGES[currentIndex]?.icon || Scan;
-
-  return (
-    <div className="min-h-screen bg-gradient-to-b from-gray-900 to-gray-800 flex flex-col items-center justify-center px-6">
-      <div className="relative mb-8">
-        <div className="w-32 h-32 rounded-full border-4 border-emerald-500/20 flex items-center justify-center">
-          <div className="absolute inset-0 w-32 h-32 rounded-full border-4 border-transparent border-t-emerald-500 animate-spin" />
-          <div className="w-24 h-24 bg-gray-800 rounded-full flex items-center justify-center border border-gray-700">
-            <CurrentIcon className="w-10 h-10 text-emerald-400" />
-          </div>
-        </div>
-      </div>
-
-      <h2 className="text-white text-xl font-bold mb-2">{STAGES[currentIndex]?.label}</h2>
-      {currentSource && <p className="text-emerald-400 text-sm mb-2">Checking: {currentSource}</p>}
-      <p className="text-gray-400 text-sm text-center mb-8 max-w-xs">Verifying across multiple databases...</p>
-
-      <div className="w-full max-w-xs space-y-3">
-        {STAGES.map((stageItem, index) => {
-          const StageIcon = stageItem.icon;
-          const isActive = index === currentIndex;
-          const isComplete = index < currentIndex;
-          return (
-            <div key={stageItem.id} className={`flex items-center gap-3 p-3 rounded-xl transition-all ${isActive ? 'bg-emerald-500/10 border border-emerald-500/30' : isComplete ? 'bg-gray-800/50 border border-gray-700/50' : 'bg-transparent border border-transparent'}`}>
-              <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${isActive ? 'bg-emerald-500/20' : isComplete ? 'bg-emerald-600' : 'bg-gray-700'}`}>
-                {isComplete ? <CheckCircle className="w-4 h-4 text-white" /> : <StageIcon className={`w-4 h-4 ${isActive ? 'text-emerald-400' : 'text-gray-500'}`} />}
-              </div>
-              <p className={`text-sm font-medium flex-1 ${isActive ? 'text-emerald-300' : isComplete ? 'text-gray-400' : 'text-gray-600'}`}>{stageItem.label}</p>
-              {isActive && <div className="flex gap-1"><div className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} /><div className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} /><div className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} /></div>}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-};
-
-// ============================================================================
-// RESULTS DASHBOARD
-// ============================================================================
-
-const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (screen: AppScreen) => void; onRescan: () => void }> = ({ result, onNavigate, onRescan }) => {
-  const STATUS_CONFIG = {
-    safe: { bgGradient: 'from-green-50 to-emerald-50', headerBg: 'bg-gradient-to-br from-green-600 to-emerald-700', textColor: 'text-green-800', label: 'Verified ✓', title: 'Product Appears Genuine', Icon: CheckCircle },
-    warning: { bgGradient: 'from-amber-50 to-yellow-50', headerBg: 'bg-gradient-to-br from-amber-500 to-orange-600', textColor: 'text-amber-800', label: 'Warning ⚠', title: 'Limited Verification Data', Icon: AlertTriangle },
-    counterfeit: { bgGradient: 'from-red-50 to-rose-50', headerBg: 'bg-gradient-to-br from-red-600 to-rose-700', textColor: 'text-red-800', label: 'Counterfeit ✕', title: 'Likely Counterfeit Product', Icon: XCircle },
-    pending: { bgGradient: 'from-gray-50 to-slate-50', headerBg: 'bg-gray-500', textColor: 'text-gray-800', label: 'Pending', title: 'Verification Incomplete', Icon: AlertTriangle }
-  };
-
-  const config = STATUS_CONFIG[result.overallStatus];
-  const StatusIcon = config.Icon;
-
-  return (
-    <div className={`min-h-screen bg-gradient-to-b ${config.bgGradient}`}>
-      <div className="md:max-w-2xl md:mx-auto md:py-8">
-        <div className="md:bg-white md:rounded-3xl md:shadow-xl md:overflow-hidden">
-          <div className={`${config.headerBg} px-5 pt-5 pb-8 md:rounded-t-3xl`}>
-            <div className="flex items-center justify-between mb-6">
-              <button onClick={() => onNavigate('home')} className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center active:bg-white/30">
-                <ArrowLeft className="w-5 h-5 text-white" />
-              </button>
-              <span className="text-white/90 text-sm font-medium">Verification Result</span>
-              <div className="w-10" />
-            </div>
-            <div className="text-center">
-              <div className="w-20 h-20 bg-white/20 rounded-full flex items-center justify-center mx-auto mb-4">
-                <StatusIcon className="w-10 h-10 text-white" />
-              </div>
-              <div className="inline-block bg-white/20 px-4 py-1 rounded-full mb-3">
-                <span className="text-white font-bold text-sm">{config.label}</span>
-              </div>
-              <h1 className="text-white text-2xl font-bold mb-1">{config.title}</h1>
-              {result.productName && <p className="text-white/90 text-sm mt-2 font-medium">{result.productName}</p>}
-              {result.manufacturer && <p className="text-white/70 text-xs mt-1">{result.manufacturer}</p>}
-            </div>
-          </div>
-
-          <div className="px-5 -mt-4 pb-8">
-            <div className="bg-white rounded-2xl shadow-md border border-gray-100 p-4 mb-4">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-sm font-medium text-gray-700">Confidence Level</span>
-                <span className={`text-lg font-bold ${config.textColor}`}>{Math.round(result.overallConfidence)}%</span>
-              </div>
-              <div className="w-full h-3 bg-gray-100 rounded-full overflow-hidden">
-                <div className={`h-full rounded-full transition-all duration-1000 ${result.overallStatus === 'safe' ? 'bg-green-500' : result.overallStatus === 'warning' ? 'bg-amber-500' : 'bg-red-500'}`} style={{ width: `${result.overallConfidence}%` }} />
-              </div>
-
-              <div className="mt-3 pt-3 border-t border-gray-100 grid grid-cols-3 gap-2 text-center">
-                <div>
-                  <p className="text-lg font-bold text-gray-800">{result.details.sourcesChecked}</p>
-                  <p className="text-xs text-gray-500">Sources</p>
-                </div>
-                <div>
-                  <p className="text-lg font-bold text-green-600">{result.details.sourcesFound}</p>
-                  <p className="text-xs text-gray-500">Found</p>
-                </div>
-                <div>
-                  <p className="text-lg font-bold text-gray-800">{result.details.crossReferenceMatch ? '✓' : '—'}</p>
-                  <p className="text-xs text-gray-500">Cross-Ref</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl shadow-md border border-gray-100 p-4 mb-4">
-              <h3 className="text-base font-bold text-gray-900 mb-3">Verification Sources</h3>
-              <div className="space-y-2">
-                {result.sources.map((source) => <SourceCard key={source.id} source={source} />)}
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl shadow-md border border-gray-100 p-4 mb-4">
-              <h3 className="text-base font-bold text-gray-900 mb-3">What You Should Do</h3>
-              <div className="space-y-2">
-                {result.recommendations.map((rec, index) => (
-                  <div key={index} className="flex items-start gap-2">
-                    <span className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 text-xs font-bold ${result.overallStatus === 'safe' ? 'bg-green-100 text-green-700' : result.overallStatus === 'warning' ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>{index + 1}</span>
-                    <p className="text-sm text-gray-700 leading-relaxed">{rec}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {result.overallStatus === 'counterfeit' && (
-              <div className="bg-red-50 border border-red-200 rounded-2xl p-4 mb-4">
-                <h3 className="text-base font-bold text-red-800 mb-2 flex items-center gap-2"><Phone className="w-4 h-4" />Report This Product</h3>
-                <div className="space-y-2">
-                  <a href="tel:08006233221" className="flex items-center gap-2 bg-white border border-red-200 rounded-xl p-3 active:bg-red-50">
-                    <Phone className="w-5 h-5 text-red-600" />
-                    <div><p className="text-sm font-bold text-red-800">Call NAFDAC Hotline</p><p className="text-xs text-red-600">0800-NAFDAC-1 (0800-6233-221)</p></div>
-                  </a>
-                  <a href="https://registration.nafdac.gov.ng/" target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 bg-white border border-red-200 rounded-xl p-3 active:bg-red-50">
-                    <ExternalLink className="w-5 h-5 text-red-600" />
-                    <div><p className="text-sm font-bold text-red-800">Verify on NAFDAC Portal</p><p className="text-xs text-red-600">registration.nafdac.gov.ng</p></div>
-                  </a>
-                  <a href="https://greenbook.nafdac.gov.ng/" target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 bg-white border border-red-200 rounded-xl p-3 active:bg-red-50">
-                    <ExternalLink className="w-5 h-5 text-red-600" />
-                    <div><p className="text-sm font-bold text-red-800">Search NAFDAC Greenbook</p><p className="text-xs text-red-600">greenbook.nafdac.gov.ng</p></div>
-                  </a>
-                </div>
-              </div>
-            )}
-
-            <div className="flex gap-3 mb-8">
-              <button onClick={onRescan} className="flex-1 bg-white border-2 border-gray-200 rounded-xl py-3.5 px-4 font-medium text-gray-700 flex items-center justify-center gap-2 hover:border-gray-300 transition-colors">
-                <RefreshCw className="w-4 h-4" />Scan Again
-              </button>
-              <button onClick={() => onNavigate('home')} className="flex-1 bg-emerald-600 rounded-xl py-3.5 px-4 font-medium text-white flex items-center justify-center gap-2 shadow-md hover:bg-emerald-500 transition-colors">
-                <Home className="w-4 h-4" />Home
-              </button>
-            </div>
-
-            <p className="text-center text-xs text-gray-400 pb-4">
-              Verified on {result.timestamp.toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-
-
-
-const SourceCard: React.FC<{ source: SourceResult }> = ({ source }) => {
-  const [expanded, setExpanded] = useState(false);
-
-  const statusConfig = {
-    found: { bg: 'bg-green-50', border: 'border-green-200', badge: 'bg-green-100 text-green-700', label: 'Found' },
-    not_found: { bg: 'bg-gray-50', border: 'border-gray-200', badge: 'bg-gray-100 text-gray-600', label: 'Not Found' },
-    error: { bg: 'bg-red-50', border: 'border-red-200', badge: 'bg-red-100 text-red-700', label: 'Error' },
-    skipped: { bg: 'bg-gray-50', border: 'border-gray-100', badge: 'bg-gray-100 text-gray-400', label: 'Skipped' },
-  };
-
-  const config = statusConfig[source.status];
-  const p = source.nafdacProduct;
-
-  // Status pill colors
-  const nafdacStatusConfig: Record<string, string> = {
-    active: 'bg-green-100 text-green-800 border-green-200',
-    expired: 'bg-red-100 text-red-800 border-red-200',
-    revoked: 'bg-red-100 text-red-800 border-red-200',
-    cancelled: 'bg-red-100 text-red-800 border-red-200',
-    'ongoing renewal': 'bg-amber-100 text-amber-800 border-amber-200',
-  };
-  const statusKey = (p?.status || '').toLowerCase();
-  const statusPill = Object.entries(nafdacStatusConfig).find(([k]) => statusKey.includes(k))?.[1]
-    ?? 'bg-gray-100 text-gray-700 border-gray-200';
-
-  // Helper component for detail rows
-  const DetailRow: React.FC<{ label: string; value?: string | number | null; mono?: boolean }> = ({ label, value, mono }) => {
-    if (!value) return null;
-    return (
-      <div className="flex flex-col sm:flex-row sm:items-start gap-1 py-2 border-b border-gray-100 last:border-0">
-        <span className="text-xs font-semibold text-gray-500 sm:w-40 sm:flex-shrink-0">{label}</span>
-        <span className={`text-sm text-gray-900 flex-1 ${mono ? 'font-mono' : ''}`}>{value}</span>
-      </div>
-    );
-  };
-
-  return (
-    <div className={`${config.bg} border ${config.border} rounded-xl overflow-hidden`}>
-      {/* Header — always visible */}
-      <button
-        type="button"
-        onClick={() => p && setExpanded(!expanded)}
-        className={`w-full text-left p-3 ${p ? 'cursor-pointer' : 'cursor-default'}`}
-      >
-        <div className="flex items-center gap-2 mb-1">
-          <span className="text-lg">{source.icon}</span>
-          <span className="text-sm font-semibold text-gray-800 flex-1">{source.name}</span>
-          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${config.badge}`}>{config.label}</span>
-          {p && (
-            <span className={`text-xs transition-transform ${expanded ? 'rotate-180' : ''}`}>▾</span>
-          )}
-        </div>
-        <p className="text-xs text-gray-600 ml-7">{source.details}</p>
-        {source.productName && source.status === 'found' && (
-          <div className="ml-7 mt-1 text-xs text-gray-500">
-            <span className="font-medium">Product:</span> {source.productName}
-            {source.manufacturer && <span> • {source.manufacturer}</span>}
-          </div>
-        )}
-      </button>
-
-      {/* Expandable NAFDAC Product Details */}
-      {p && expanded && (
-        <div className="border-t border-gray-200 bg-white px-4 py-3">
-          <div className="flex items-center justify-between mb-2">
-            <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wide">Product Details</h4>
-            <span className={`text-[10px] px-2 py-0.5 rounded-full border font-semibold ${statusPill}`}>
-              {p.status || 'Unknown'}
-            </span>
-          </div>
-
-          <DetailRow label="NAFDAC Reg. No." value={p.nrn} mono />
-          <DetailRow label="Product Name" value={p.productName} />
-          <DetailRow label="Active Ingredients" value={p.activeIngredients} />
-          {p.ingredientSynonym && <DetailRow label="Synonym" value={p.ingredientSynonym} />}
-          <DetailRow label="Product Category" value={p.category} />
-          <DetailRow label="Dosage Form" value={p.form} />
-          <DetailRow label="Route of Admin." value={p.route} />
-          <DetailRow label="Strength" value={p.strength} />
-          <DetailRow label="Applicant / Manufacturer" value={p.applicant} />
-          <DetailRow label="Approval Date" value={p.approvalDate} />
-        </div>
-      )}
-    </div>
-  );
-};
-
-
-
-
-
-// ============================================================================
-// MAIN APP
-// ============================================================================
-
-function App() {
-  const [currentScreen, setCurrentScreen] = useState<AppScreen>('home');
-  const [verificationResult, setVerificationResult] = useState<VerificationResult | null>(null);
-  const [processingStage, setProcessingStage] = useState<ProcessingStage>('analyzing');
-  const [currentSource, setCurrentSource] = useState<string>('');
-  const [error, setError] = useState<string | null>(null);
-
-  const handleNavigate = useCallback((screen: AppScreen) => {
-    setCurrentScreen(screen);
-    setError(null);
-    if (screen === 'home') { setVerificationResult(null); setProcessingStage('analyzing'); }
-  }, []);
-
-  const runVerification = useCallback(async (input: VerificationInput, fromScreen: AppScreen) => {
-    setCurrentScreen('processing');
-    setProcessingStage('analyzing');
-    setError(null);
-
-    try {
-      setProcessingStage('extracting');
-      setCurrentSource('Initializing...');
-      await new Promise(resolve => setTimeout(resolve, 300));
-
-      setProcessingStage('verifying');
-
-      const result = await runMultiSourceVerification(input, (stage, source) => {
-        setCurrentSource(source);
-      });
-
-      setProcessingStage('completing');
-      await new Promise(resolve => setTimeout(resolve, 400));
-
-      setVerificationResult(result);
-      setCurrentScreen('results');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Verification failed');
-      setCurrentScreen(fromScreen);
-    }
-  }, []);
-
-  const handleNafdacSubmit = useCallback((nafdacNumber: string) => {
-    runVerification({ nafdacNumber }, 'manual');
-  }, [runVerification]);
-
-  const handleBarcodeSubmit = useCallback((barcode: string) => {
-    runVerification({ barcode }, 'barcode');
-  }, [runVerification]);
-
-  const handleImageCapture = useCallback(async (imageBase64: string) => {
-    setCurrentScreen('processing');
-    setProcessingStage('analyzing');
-    setError(null);
-
-    try {
-      setProcessingStage('extracting');
-      setCurrentSource('Extracting text from image...');
-
-      console.log('[App] Starting OCR extraction...');
-
-      // Perform OCR to extract NAFDAC number and barcode
-      const ocrResult = await extractFromImage(imageBase64);
-
-      console.log('[App] OCR Result:', ocrResult);
-
-      // Build verification input from OCR results
-      const extractedInput: VerificationInput = {};
-
-      if (ocrResult.nafdacNumber) {
-        extractedInput.nafdacNumber = ocrResult.nafdacNumber;
-        console.log('[App] Found NAFDAC:', ocrResult.nafdacNumber);
-      }
-
-      if (ocrResult.barcode) {
-        extractedInput.barcode = ocrResult.barcode;
-        console.log('[App] Found Barcode:', ocrResult.barcode);
-      }
-
-      // If OCR found nothing, provide helpful feedback
-      if (!extractedInput.nafdacNumber && !extractedInput.barcode) {
-        const errorMsg = ocrResult.error
-          ? `OCR Error: ${ocrResult.error}. Please enter manually.`
-          : 'Could not detect NAFDAC number or barcode. The text might be unclear or the number format is different than expected.';
-
-        console.warn('[App] OCR failed to extract:', errorMsg);
-        console.log('[App] Raw OCR text:', ocrResult.rawText?.substring(0, 300));
-
-        setError(`${errorMsg} Please try manual entry.`);
-        setCurrentScreen('home');
-        return;
-      }
-
-      setProcessingStage('verifying');
-      setCurrentSource('Verifying product...');
-
-      const result = await runMultiSourceVerification(extractedInput, (stage, source) => {
-        setCurrentSource(source);
-      });
-
-      setProcessingStage('completing');
-      await new Promise(resolve => setTimeout(resolve, 400));
-
-      setVerificationResult(result);
-      setCurrentScreen('results');
-    } catch (err) {
-      console.error('[App] Verification error:', err);
-      setError(err instanceof Error ? err.message : 'Verification failed');
-      setCurrentScreen('home');
-    }
-  }, []);
-
-  useEffect(() => {
-    if (error) { const timer = setTimeout(() => setError(null), 5000); return () => clearTimeout(timer); }
-  }, [error]);
-
-  return (
-    <div className="relative min-h-screen w-full">
-      {error && (
-        <div className="fixed top-4 left-4 right-4 z-50 max-w-md mx-auto animate-slide-down">
-          <div className="bg-red-600 text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-3">
-            <span className="text-sm flex-1">{error}</span>
-            <button onClick={() => setError(null)} className="text-white/80 hover:text-white text-lg">✕</button>
-          </div>
-        </div>
-      )}
-
-      {currentScreen === 'home' && <HomeScreen onNavigate={handleNavigate} />}
-      {currentScreen === 'camera' && <CameraCapture onCapture={handleImageCapture} onBack={() => handleNavigate('home')} />}
-      {currentScreen === 'manual' && <ManualCheck onSubmit={handleNafdacSubmit} onBack={() => handleNavigate('home')} />}
-      {currentScreen === 'barcode' && <BarcodeEntry onSubmit={handleBarcodeSubmit} onBack={() => handleNavigate('home')} />}
-      {currentScreen === 'processing' && <ProcessingScreen stage={processingStage} currentSource={currentSource} />}
-      {currentScreen === 'results' && verificationResult && <ResultsDashboard result={verificationResult} onNavigate={handleNavigate} onRescan={() => { setVerificationResult(null); setCurrentScreen('home'); }} />}
-    </div>
-  );
+export type VerificationStatus = 'safe' | 'warning' | 'counterfeit' | 'pending';
+export type ProductCategory = 'pharmaceutical' | 'cosmetics' | 'food' | 'beverage' | 'water' | 'household' | 'other';
+
+// Full NAFDAC product record (from the Greenbook DataTables endpoint)
+export interface NafdacProduct {
+  nrn: string;
+  productName: string;
+  activeIngredients: string;
+  ingredientSynonym?: string;
+  category: string;
+  categoryId?: number | null;
+  form: string;
+  route: string;
+  strength: string;
+  applicant: string;
+  approvalDate: string;
+  status: string;
 }
 
-export default App;
+export interface SourceResult {
+  id: string;
+  name: string;
+  status: 'found' | 'not_found' | 'error' | 'skipped';
+  confidence: number;
+  productName?: string;
+  manufacturer?: string;
+  category?: string;
+  details?: string;
+  error?: string;
+  icon: string;
+  /** Full NAFDAC record — used by the UI to render the Product Details panel */
+  nafdacProduct?: NafdacProduct;
+  /** Generic product details — used by ALL sources for the expandable details panel */
+  productDetails?: Record<string, string>;
+}
+
+export interface VerificationInput {
+  nafdacNumber?: string;
+  barcode?: string;
+  productName?: string;
+}
+
+export interface VerificationResult {
+  overallStatus: VerificationStatus;
+  overallConfidence: number;
+  productName?: string;
+  manufacturer?: string;
+  category?: ProductCategory;
+  nafdacNumber?: string;
+  barcode?: string;
+  sources: SourceResult[];
+  timestamp: Date;
+  recommendations: string[];
+  details: {
+    nafdacFormatValid: boolean;
+    nafdacPrefixCategory?: string;
+    sourcesChecked: number;
+    sourcesFound: number;
+    crossReferenceMatch: boolean;
+  };
+}
+
+// ============================================================================
+// NAFDAC FORMAT VALIDATION
+// ============================================================================
+
+const NAFDAC_PREFIX_MAP: Record<string, { category: string; label: string }> = {
+  'A0': { category: 'chemicals', label: 'Chemicals' },
+  '00': { category: 'chemicals', label: 'Chemicals' },
+  'A1': { category: 'food', label: 'Food Products' },
+  '01': { category: 'food', label: 'Food Products' },
+  'A2': { category: 'water', label: 'Packaged Water' },
+  '02': { category: 'water', label: 'Packaged Water' },
+  'A3': { category: 'medical_devices', label: 'Medical Devices' },
+  '03': { category: 'medical_devices', label: 'Medical Devices' },
+  'A4': { category: 'pharmaceutical', label: 'Drugs (Local)' },
+  '04': { category: 'pharmaceutical', label: 'Drugs (Local)' },
+  'A5': { category: 'cosmetics', label: 'Cosmetics' },
+  '05': { category: 'cosmetics', label: 'Cosmetics' },
+  'A6': { category: 'household', label: 'Detergents/Insecticides' },
+  '06': { category: 'household', label: 'Detergents/Insecticides' },
+  'A7': { category: 'herbals', label: 'Herbals/Nutraceuticals' },
+  '07': { category: 'herbals', label: 'Herbals/Nutraceuticals' },
+  'B4': { category: 'pharmaceutical', label: 'Drugs (Imported)' },
+  'C4': { category: 'cosmetics', label: 'Cosmetics' },
+};
+
+export function validateNafdacFormat(nafdacNumber: string): {
+  valid: boolean;
+  normalized: string;
+  prefix?: string;
+  category?: string;
+  categoryLabel?: string;
+} {
+  if (!nafdacNumber) {
+    return { valid: false, normalized: '' };
+  }
+
+  const cleaned = nafdacNumber.trim().toUpperCase().replace(/\s+/g, '');
+  const match = cleaned.match(/^([A-Z0-9]{2})-?(\d{4,8})$/);
+  
+  if (!match) {
+    return { valid: false, normalized: cleaned };
+  }
+
+  const prefix = match[1];
+  const prefixInfo = NAFDAC_PREFIX_MAP[prefix];
+
+  return {
+    valid: true,
+    normalized: cleaned.includes('-') ? cleaned : `${prefix}-${match[2]}`,
+    prefix,
+    category: prefixInfo?.category,
+    categoryLabel: prefixInfo?.label || 'Unknown Category'
+  };
+}
+
+// ============================================================================
+// MOCK NAFDAC DATABASE (Testing Only - NOT used in production)
+// ============================================================================
+
+interface MockProduct {
+  nafdacNumber: string;
+  productName: string;
+  manufacturer: string;
+  category: ProductCategory;
+  barcode?: string;
+}
+
+const MOCK_DATABASE: MockProduct[] = [];
+
+function lookupMockDatabase(nafdacNumber?: string, barcode?: string): MockProduct | null {
+  // DISABLED: Don't use mock database in production
+  return null;
+}
+
+// ============================================================================
+// SERVERLESS API CALLS
+// ============================================================================
+
+async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult> {
+  try {
+    const response = await fetch(`/api/verify-nafdac?number=${encodeURIComponent(nafdacNumber)}`, {
+      signal: AbortSignal.timeout(10000)
+    });
+    
+    if (!response.ok) {
+      const mock = lookupMockDatabase(nafdacNumber);
+      if (mock) {
+        return {
+          id: 'nafdac_greenbook',
+          name: 'NAFDAC Registry (Cached)',
+          status: 'found',
+          confidence: 85,
+          productName: mock.productName,
+          manufacturer: mock.manufacturer,
+          category: mock.category,
+          details: `Found in local database: ${mock.productName}`,
+          icon: '🏛️',
+          productDetails: {
+            'Product Name': mock.productName,
+            'Manufacturer': mock.manufacturer,
+            'Category': mock.category,
+            'NAFDAC Number': mock.nafdacNumber,
+          },
+        };
+      }
+      return {
+        id: 'nafdac_greenbook',
+        name: 'NAFDAC Registry',
+        status: 'not_found',
+        confidence: 0,
+        details: 'Product not found in NAFDAC registry',
+        icon: '🏛️'
+      };
+    }
+
+    const data = await response.json();
+    
+    if (data.found && data.product) {
+      const p = data.product as NafdacProduct;
+      const statusLower = (p.status || '').toLowerCase();
+      const isExpired = statusLower.includes('expired') || statusLower.includes('revoked') || statusLower.includes('cancelled');
+      const isOngoing = statusLower.includes('ongoing') || statusLower.includes('renewal');
+
+      return {
+        id: 'nafdac_greenbook',
+        name: 'NAFDAC Greenbook',
+        status: 'found',
+        confidence: isExpired ? 30 : isOngoing ? 70 : 95,
+        productName: p.productName,
+        manufacturer: p.applicant,
+        category: p.category,
+        details: `Verified on NAFDAC Greenbook. Status: ${p.status || 'Active'}`,
+        icon: '🏛️',
+        nafdacProduct: p,
+        productDetails: {
+          'NAFDAC Reg. No.': p.nrn,
+          'Product Name': p.productName,
+          'Active Ingredients': p.activeIngredients,
+          ...(p.ingredientSynonym ? { 'Synonym': p.ingredientSynonym } : {}),
+          'Product Category': p.category,
+          'Dosage Form': p.form,
+          'Route of Admin.': p.route,
+          'Strength': p.strength,
+          'Applicant / Manufacturer': p.applicant,
+          'Approval Date': p.approvalDate,
+          'Status': p.status || 'Unknown',
+        },
+      };
+    } else {
+      return {
+        id: 'nafdac_greenbook',
+        name: 'NAFDAC Greenbook',
+        status: 'not_found',
+        confidence: 0,
+        details: data.error || 'Product not found in NAFDAC Greenbook',
+        icon: '🏛️'
+      };
+    }
+  } catch (error) {
+    const mock = lookupMockDatabase(nafdacNumber);
+    if (mock) {
+      return {
+        id: 'nafdac_greenbook',
+        name: 'NAFDAC Registry (Cached)',
+        status: 'found',
+        confidence: 80,
+        productName: mock.productName,
+        manufacturer: mock.manufacturer,
+        category: mock.category,
+        details: `Found in local database (online registry unavailable)`,
+        icon: '🏛️',
+      };
+    }
+    
+    return {
+      id: 'nafdac_greenbook',
+      name: 'NAFDAC Registry',
+      status: 'error',
+      confidence: 0,
+      error: error instanceof Error ? error.message : 'Network error',
+      details: 'Could not reach NAFDAC registry',
+      icon: '🏛️'
+    };
+  }
+}
+
+async function verifyBarcodeGoUpc(barcode: string): Promise<SourceResult> {
+  try {
+    const response = await fetch(`/api/verify-barcode?code=${encodeURIComponent(barcode)}`, {
+      signal: AbortSignal.timeout(10000)
+    });
+    
+    if (!response.ok) {
+      return {
+        id: 'go_upc',
+        name: 'Barcode Database',
+        status: 'skipped',
+        confidence: 0,
+        details: 'Barcode verification service unavailable',
+        icon: '📊'
+      };
+    }
+
+    const data = await response.json();
+    
+    if (data.found) {
+      return {
+        id: 'go_upc',
+        name: data.source === 'open_food_facts' ? 'Open Food Facts' : 'Go-UPC Database',
+        status: 'found',
+        confidence: 85,
+        productName: data.productName,
+        manufacturer: data.manufacturer,
+        category: data.category,
+        details: `Barcode verified. Product: ${data.productName}`,
+        icon: data.source === 'open_food_facts' ? '🥫' : '📊',
+        productDetails: {
+          'Product Name': data.productName || 'Unknown',
+          'Manufacturer': data.manufacturer || 'Unknown',
+          'Category': data.category || 'Unknown',
+          'Source': data.source === 'open_food_facts' ? 'Open Food Facts' : 'Go-UPC',
+          'Barcode': barcode,
+        },
+      };
+    } else {
+      return {
+        id: 'go_upc',
+        name: 'Barcode Database',
+        status: 'not_found',
+        confidence: 0,
+        details: 'Barcode not found in global database',
+        icon: '📊'
+      };
+    }
+  } catch (error) {
+    return {
+      id: 'go_upc',
+      name: 'Barcode Database',
+      status: 'error',
+      confidence: 0,
+      error: error instanceof Error ? error.message : 'Network error',
+      icon: '📊'
+    };
+  }
+}
+
+// ============================================================================
+// EMDEX API VERIFICATION (Pharmaceuticals)
+// ============================================================================
+
+async function verifyEMDEXSource(nafdacNumber: string): Promise<SourceResult> {
+  try {
+    const result = await searchEMDEXAPI(nafdacNumber);
+    
+    if (result.found && result.product) {
+      return {
+        id: 'emdex',
+        name: 'EMDEX (Pharma)',
+        status: 'found',
+        confidence: result.confidence,
+        productName: result.product.brandName,
+        manufacturer: result.product.manufacturer,
+        category: 'pharmaceutical',
+        details: `Verified in EMDEX: ${result.product.brandName} (${result.product.genericName})`,
+        icon: '💊',
+        productDetails: {
+          'Brand Name': result.product.brandName,
+          'Generic Name': result.product.genericName,
+          'Manufacturer': result.product.manufacturer,
+          'NAFDAC Number': result.product.nafdacNumber,
+          'Dosage Form': result.product.dosageForm,
+          'Strength': result.product.strength,
+          'Category': result.product.category,
+          'Status': result.product.status,
+        },
+      };
+    } else {
+      return {
+        id: 'emdex',
+        name: 'EMDEX (Pharma)',
+        status: 'not_found',
+        confidence: 0,
+        details: result.error || 'Product not found in EMDEX database',
+        icon: '💊'
+      };
+    }
+  } catch (error) {
+    return {
+      id: 'emdex',
+      name: 'EMDEX (Pharma)',
+      status: 'error',
+      confidence: 0,
+      error: error instanceof Error ? error.message : 'Network error',
+      icon: '💊'
+    };
+  }
+}
+
+// ============================================================================
+// APIFY NAFDAC SCRAPER (Packaged Foods, Water, Cosmetics)
+// ============================================================================
+
+async function verifyApifyNAFDACSource(nafdacNumber: string): Promise<SourceResult> {
+  try {
+    const result = await searchApifyNAFDACAPI(nafdacNumber);
+    
+    if (result.found && result.product) {
+      return {
+        id: 'apify_nafdac',
+        name: 'NAFDAC Registry (Apify)',
+        status: 'found',
+        confidence: result.confidence,
+        productName: result.product.productName,
+        manufacturer: result.product.manufacturer,
+        category: result.product.category.toLowerCase() as ProductCategory,
+        details: `Verified in NAFDAC Registry: ${result.product.productName} (${result.product.status})`,
+        icon: '🏛️',
+        productDetails: {
+          'NRN': result.product.nrn,
+          'Product Name': result.product.productName,
+          'Manufacturer': result.product.manufacturer,
+          'Category': result.product.category,
+          'Status': result.product.status,
+          ...(result.product.approvalDate ? { 'Approval Date': result.product.approvalDate } : {}),
+          ...(result.product.expiryDate ? { 'Expiry Date': result.product.expiryDate } : {}),
+          ...(result.product.packSize ? { 'Pack Size': result.product.packSize } : {}),
+        },
+      };
+    } else {
+      return {
+        id: 'apify_nafdac',
+        name: 'NAFDAC Registry (Apify)',
+        status: 'not_found',
+        confidence: 0,
+        details: result.error || 'Product not found in NAFDAC registry',
+        icon: '🏛️'
+      };
+    }
+  } catch (error) {
+    return {
+      id: 'apify_nafdac',
+      name: 'NAFDAC Registry (Apify)',
+      status: 'error',
+      confidence: 0,
+      error: error instanceof Error ? error.message : 'Network error',
+      icon: '🏛️'
+    };
+  }
+}
+
+// ============================================================================
+// MAIN VERIFICATION ENGINE
+// ============================================================================
+
+export async function runMultiSourceVerification(
+  input: VerificationInput,
+  onProgress?: (stage: string, source: string) => void
+): Promise<VerificationResult> {
+  const sources: SourceResult[] = [];
+  let productName: string | undefined;
+  let manufacturer: string | undefined;
+  let category: ProductCategory | undefined;
+
+  // Step 1: Validate NAFDAC format
+  let nafdacFormatValid = false;
+  let nafdacPrefixCategory: string | undefined;
+  
+  if (input.nafdacNumber) {
+    const validation = validateNafdacFormat(input.nafdacNumber);
+    nafdacFormatValid = validation.valid;
+    nafdacPrefixCategory = validation.categoryLabel;
+    
+    sources.push({
+      id: 'nafdac_format',
+      name: 'NAFDAC Format',
+      status: validation.valid ? 'found' : 'not_found',
+      confidence: validation.valid ? 70 : 0,
+      details: validation.valid 
+        ? `Valid NAFDAC format. Category: ${validation.categoryLabel}`
+        : 'Invalid NAFDAC number format. Should be like: A4-0123 or 04-1234',
+      icon: '🔢'
+    });
+  }
+
+  // Step 2: Check NAFDAC Greenbook
+  if (input.nafdacNumber) {
+    onProgress?.('verifying', 'NAFDAC Registry');
+    const nafdacResult = await verifyNafdacGreenbook(input.nafdacNumber);
+    sources.push(nafdacResult);
+    
+    if (nafdacResult.status === 'found') {
+      productName = productName || nafdacResult.productName;
+      manufacturer = manufacturer || nafdacResult.manufacturer;
+      if (nafdacResult.category) category = nafdacResult.category as ProductCategory;
+    }
+  }
+
+  // Step 2.5: Check EMDEX (for pharmaceuticals)
+  if (input.nafdacNumber && nafdacPrefixCategory?.toLowerCase().includes('pharma')) {
+    onProgress?.('verifying', 'EMDEX Pharma Database');
+    const emdexResult = await verifyEMDEXSource(input.nafdacNumber);
+    sources.push(emdexResult);
+    
+    if (emdexResult.status === 'found') {
+      productName = productName || emdexResult.productName;
+      manufacturer = manufacturer || emdexResult.manufacturer;
+      category = 'pharmaceutical';
+    }
+  }
+
+  // Step 2.6: Check Apify NAFDAC Scraper (for packaged foods, water, cosmetics)
+  if (input.nafdacNumber && !nafdacPrefixCategory?.toLowerCase().includes('pharma')) {
+    onProgress?.('verifying', 'NAFDAC Registry (Apify)');
+    const apifyResult = await verifyApifyNAFDACSource(input.nafdacNumber);
+    sources.push(apifyResult);
+    
+    if (apifyResult.status === 'found') {
+      productName = productName || apifyResult.productName;
+      manufacturer = manufacturer || apifyResult.manufacturer;
+      if (apifyResult.category) category = apifyResult.category as ProductCategory;
+    }
+  }
+
+  // Step 3: Check Open Food Facts (via barcode proxy)
+  if (input.barcode) {
+    onProgress?.('verifying', 'Open Food Facts');
+    const offResult = await lookupByBarcode(input.barcode);
+    
+    sources.push({
+      id: 'open_food_facts',
+      name: 'Open Food Facts',
+      status: offResult.found ? 'found' : 'not_found',
+      confidence: offResult.confidence,
+      productName: offResult.product?.product_name,
+      manufacturer: offResult.product?.brands,
+      category: offResult.product?.categories?.includes('beverage') ? 'beverage' : 
+                offResult.product?.categories?.includes('water') ? 'water' : 'food',
+      details: offResult.found 
+        ? `Found: ${offResult.product?.product_name} by ${offResult.product?.brands || 'Unknown'}`
+        : offResult.error || 'Product not in Open Food Facts database',
+      icon: '🥫',
+      ...(offResult.found && offResult.product ? {
+        productDetails: {
+          'Product Name': offResult.product.product_name || 'Unknown',
+          'Brands': offResult.product.brands || 'Unknown',
+          'Categories': offResult.product.categories || 'N/A',
+          'Countries': offResult.product.countries || 'N/A',
+          'Manufacturing Places': offResult.product.manufacturing_places || 'N/A',
+          'Ingredients': offResult.product.ingredients_text || 'N/A',
+          'Quantity': offResult.product.quantity || 'N/A',
+          'Labels': offResult.product.labels || 'N/A',
+          'Barcode': input.barcode,
+        }
+      } : {}),
+    });
+
+    if (offResult.found && offResult.product) {
+      productName = productName || offResult.product.product_name;
+      manufacturer = manufacturer || offResult.product.brands;
+    }
+  }
+
+  // Step 3.5: Check Open Beauty Facts (for cosmetics)
+  if (input.barcode) {
+    onProgress?.('verifying', 'Open Beauty Facts');
+    const obfResult = await lookupBeautyByBarcode(input.barcode);
+    
+    sources.push({
+      id: 'open_beauty_facts',
+      name: 'Open Beauty Facts',
+      status: obfResult.found ? 'found' : 'not_found',
+      confidence: obfResult.confidence,
+      productName: obfResult.product?.product_name,
+      manufacturer: obfResult.product?.brands,
+      category: 'cosmetics',
+      details: obfResult.found 
+        ? `Found: ${obfResult.product?.product_name} by ${obfResult.product?.brands || 'Unknown'}`
+        : obfResult.error || 'Product not in Open Beauty Facts database',
+      icon: '💄',
+      ...(obfResult.found && obfResult.product ? {
+        productDetails: {
+          'Product Name': obfResult.product.product_name || 'Unknown',
+          'Brands': obfResult.product.brands || 'Unknown',
+          'Categories': obfResult.product.categories || 'N/A',
+          'Countries': obfResult.product.countries || 'N/A',
+          'Ingredients': obfResult.product.ingredients_text || 'N/A',
+          'Quantity': obfResult.product.quantity || 'N/A',
+          'Barcode': input.barcode,
+        }
+      } : {}),
+    });
+
+    if (obfResult.found && obfResult.product) {
+      productName = productName || obfResult.product.product_name;
+      manufacturer = manufacturer || obfResult.product.brands;
+      category = 'cosmetics';
+    }
+  }
+
+  // Step 3.6: Check UPC Database (free barcode lookup)
+  if (input.barcode) {
+    onProgress?.('verifying', 'UPC Database');
+    const upcResult = await lookupBuycottByBarcode(input.barcode);
+    
+    sources.push({
+      id: 'upc_database',
+      name: 'UPC Database',
+      status: upcResult.found ? 'found' : 'not_found',
+      confidence: upcResult.confidence,
+      productName: upcResult.product?.name,
+      manufacturer: upcResult.product?.brand,
+      category: upcResult.product?.categories?.[0] || 'other',
+      details: upcResult.found 
+        ? `Found: ${upcResult.product?.name} by ${upcResult.product?.brand || 'Unknown'}`
+        : upcResult.error || 'Product not in UPC Database',
+      icon: '📊',
+      ...(upcResult.found && upcResult.product ? {
+        productDetails: {
+          'Product Name': upcResult.product.name || 'Unknown',
+          'Brand': upcResult.product.brand || 'Unknown',
+          'Category': upcResult.product.categories?.[0] || 'N/A',
+          'Description': upcResult.product.description || 'N/A',
+          'Barcode': input.barcode,
+        }
+      } : {}),
+    });
+
+    if (upcResult.found && upcResult.product) {
+      productName = productName || upcResult.product.name;
+      manufacturer = manufacturer || upcResult.product.brand;
+    }
+  }
+
+  // Step 4: Check Go-UPC barcode database
+  if (input.barcode) {
+    onProgress?.('verifying', 'Barcode Database');
+    const goUpcResult = await verifyBarcodeGoUpc(input.barcode);
+    sources.push(goUpcResult);
+    
+    if (goUpcResult.status === 'found') {
+      productName = productName || goUpcResult.productName;
+      manufacturer = manufacturer || goUpcResult.manufacturer;
+    }
+  }
+
+  // Step 5: Fallback to mock database (DISABLED)
+  if (!productName && (input.nafdacNumber || input.barcode)) {
+    const mock = lookupMockDatabase(input.nafdacNumber, input.barcode);
+    if (mock) {
+      productName = mock.productName;
+      manufacturer = mock.manufacturer;
+      category = mock.category;
+      
+      sources.push({
+        id: 'mock_fallback',
+        name: 'Local Database',
+        status: 'found',
+        confidence: 60,
+        productName: mock.productName,
+        manufacturer: mock.manufacturer,
+        details: 'Found in local reference database',
+        icon: '💾',
+        productDetails: {
+          'Product Name': mock.productName,
+          'Manufacturer': mock.manufacturer,
+          'Category': mock.category,
+          'NAFDAC Number': mock.nafdacNumber,
+        },
+      });
+    }
+  }
+
+  // Step 6: Calculate overall result
+  const sourcesChecked = sources.filter(s => s.status !== 'skipped').length;
+  const sourcesFound = sources.filter(s => s.status === 'found').length;
+  
+  const productNames = sources
+    .filter(s => s.status === 'found' && s.productName)
+    .map(s => s.productName?.toLowerCase().trim());
+  const crossReferenceMatch = productNames.length >= 2 && 
+    productNames.every(name => name === productNames[0]);
+
+  let overallStatus: VerificationStatus;
+  let overallConfidence: number;
+
+  if (sourcesFound === 0 && sourcesChecked > 0) {
+    if (nafdacFormatValid) {
+      overallStatus = 'warning';
+      overallConfidence = 40;
+    } else {
+      overallStatus = 'counterfeit';
+      overallConfidence = 70;
+    }
+  } else if (sourcesFound === 1) {
+    overallStatus = 'warning';
+    overallConfidence = 55;
+  } else if (sourcesFound >= 2) {
+    if (crossReferenceMatch) {
+      overallStatus = 'safe';
+      overallConfidence = 90;
+    } else {
+      overallStatus = 'safe';
+      overallConfidence = 75;
+    }
+  } else {
+    overallStatus = 'pending';
+    overallConfidence = 30;
+  }
+
+  if (nafdacFormatValid && sources.some(s => s.id === 'nafdac_greenbook' && s.status === 'found')) {
+    overallStatus = 'safe';
+    overallConfidence = Math.max(overallConfidence, 85);
+  }
+
+  const recommendations = generateRecommendations(overallStatus, sources, nafdacFormatValid);
+
+  return {
+    overallStatus,
+    overallConfidence,
+    productName,
+    manufacturer,
+    category,
+    nafdacNumber: input.nafdacNumber,
+    barcode: input.barcode,
+    sources,
+    timestamp: new Date(),
+    recommendations,
+    details: {
+      nafdacFormatValid,
+      nafdacPrefixCategory,
+      sourcesChecked,
+      sourcesFound,
+      crossReferenceMatch
+    }
+  };
+}
+
+function generateRecommendations(
+  status: VerificationStatus,
+  sources: SourceResult[],
+  nafdacFormatValid: boolean
+): string[] {
+  const recommendations: string[] = [];
+
+  if (status === 'safe') {
+    recommendations.push('✅ This product has been verified across multiple sources.');
+    recommendations.push('The product details match across databases, indicating authenticity.');
+    recommendations.push('Always purchase from authorized dealers and reputable stores.');
+  } else if (status === 'warning') {
+    recommendations.push('⚠️ Limited verification data available for this product.');
+    recommendations.push('This does NOT necessarily mean the product is fake.');
+    recommendations.push('Many legitimate Nigerian products are not yet in global databases.');
+    
+    if (!nafdacFormatValid) {
+      recommendations.push('The NAFDAC number format appears incorrect. Double-check the number on the packaging.');
+    }
+    
+    recommendations.push('For additional verification, visit: registration.nafdac.gov.ng');
+    recommendations.push('Contact NAFDAC: 0800-NAFDAC-1 (0800-6233-221)');
+  } else if (status === 'counterfeit') {
+    recommendations.push('🚨 HIGH RISK: This product shows strong signs of being counterfeit.');
+    recommendations.push('DO NOT USE or consume this product.');
+    recommendations.push('Report immediately to NAFDAC: 0800-NAFDAC-1 (0800-6233-221)');
+    recommendations.push('Report online: postreg.nafdac.gov.ng');
+    recommendations.push('If already consumed and feeling unwell, seek medical attention immediately.');
+  } else {
+    recommendations.push('Unable to fully verify this product with current data.');
+    recommendations.push('Try scanning the barcode instead of entering the NAFDAC number.');
+    recommendations.push('Visit registration.nafdac.gov.ng for official verification.');
+  }
+
+  return recommendations;
+}
