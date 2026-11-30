@@ -1,5 +1,5 @@
 /**
- * ConfirmAm v3.0 - Stitch Design
+ * ConfirmAm v3.0 - Complete Stitch Design
  * Multi-Source Counterfeit Product Detection
  */
 
@@ -8,9 +8,7 @@ import {
   Camera, Keyboard, Shield, AlertTriangle, CheckCircle, Info,
   X, RefreshCw, Upload, Zap, ArrowLeft, Scan, FileSearch, Database,
   Phone, ExternalLink, Home, Search, AlertCircle, XCircle,
-
-Barcode, Globe, BookOpen, History, Megaphone
-
+  Barcode, Globe, BookOpen, History, Megaphone
 } from 'lucide-react';
 import {
   runMultiSourceVerification,
@@ -22,11 +20,11 @@ import {
 } from './services/verificationEngine';
 import { extractFromImage } from './services/ocrService';
 
-type AppScreen = 'home' | 'camera' | 'processing' | 'results' | 'manual' | 'barcode';
+type AppScreen = 'home' | 'camera' | 'processing' | 'results' | 'manual' | 'barcode' | 'report';
 type ProcessingStage = 'analyzing' | 'extracting' | 'verifying' | 'completing';
 
 // ============================================================================
-// HOME HUB (Stitch Design)
+// HOME HUB
 // ============================================================================
 
 interface HomeHubProps {
@@ -36,8 +34,6 @@ interface HomeHubProps {
 
 const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
   const [manualInput, setManualInput] = useState('');
-  const [showResult, setShowResult] = useState(false);
-  const [resultData, setResultData] = useState<any>(null);
 
   const presets = [
     { code: 'A4-0123', name: 'Emzor Paracetamol', tag: 'Pharma', tagColor: 'bg-secondary-container text-on-secondary-container' },
@@ -58,15 +54,13 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
     onVerify(isBarcode ? { barcode: code } : { nafdacNumber: code });
   };
 
-  const handleCamera = () => onNavigate('camera');
-
   const handleManualKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') handleVerify();
   };
 
   return (
     <div className="flex flex-col w-full gap-space-lg pb-6">
-      {/* Hero Narrative */}
+      {/* Hero */}
       <section className="flex flex-col items-center text-center px-1 pt-2">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container/30 text-on-secondary-container mb-space-sm shadow-sm">
           <span className="w-2 h-2 rounded-full bg-secondary animate-ping"></span>
@@ -79,7 +73,6 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
           Instant verification cross-referencing NAFDAC Greenbook, Open Food Facts & GS1 Barcode registry.
         </p>
 
-        {/* Trust Metric Pill */}
         <div className="mt-space-md w-full bg-surface-container-low rounded-2xl p-space-sm flex items-center justify-between gap-space-xs shadow-sm">
           <div className="flex items-center gap-2 text-left">
             <div className="w-8 h-8 rounded-xl bg-primary-fixed flex items-center justify-center text-on-primary-fixed">
@@ -94,7 +87,7 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
         </div>
       </section>
 
-      {/* Scanner Visual Card */}
+      {/* Scanner Visual */}
       <section className="relative bg-surface-container-lowest rounded-3xl p-5 shadow-[0_8px_30px_rgba(88,53,176,0.06)] overflow-hidden">
         <div className="absolute -top-12 -right-12 w-36 h-36 bg-primary-fixed/40 rounded-full blur-2xl pointer-events-none"></div>
         <div className="absolute -bottom-10 -left-10 w-28 h-28 bg-secondary-container/30 rounded-full blur-xl pointer-events-none"></div>
@@ -131,10 +124,9 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
           </div>
         </div>
 
-        {/* Mode Selector */}
         <div className="mt-4 flex flex-col gap-2.5">
           <button
-            onClick={handleCamera}
+            onClick={() => onNavigate('camera')}
             className="w-full flex items-center justify-between p-3.5 bg-primary rounded-2xl text-on-primary shadow-[0_4px_16px_rgba(88,53,176,0.28)] active:scale-[0.98] transition-all"
           >
             <div className="flex items-center gap-3">
@@ -178,7 +170,7 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
         </div>
       </section>
 
-      {/* Quick Test Presets */}
+      {/* Presets */}
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between px-1">
           <span className="font-label-lg text-label-lg text-on-surface font-bold">Try Sample Nigerian Products</span>
@@ -202,7 +194,7 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
         </div>
       </section>
 
-      {/* Verified Data Sources */}
+      {/* Data Sources */}
       <section className="bg-surface-container-lowest rounded-3xl p-5 shadow-sm flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -245,7 +237,7 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
         </div>
       </section>
 
-      {/* Emergency Report & Hotline */}
+      {/* Emergency */}
       <section className="bg-gradient-to-br from-tertiary-container/10 via-surface-container-lowest to-surface-container-lowest rounded-3xl p-5 shadow-sm flex flex-col gap-3">
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-2xl bg-tertiary-fixed text-on-tertiary-fixed flex items-center justify-center shrink-0">
@@ -271,11 +263,8 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
   );
 };
 
-
-
-
 // ============================================================================
-// CAMERA CAPTURE (Stitch Design - FIXED with capture button)
+// CAMERA CAPTURE
 // ============================================================================
 
 const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack: () => void }> = ({ onCapture, onBack }) => {
@@ -369,15 +358,8 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
 
   const retakePhoto = () => { setCapturedImage(null); setError(null); setIsLoading(true); setTimeout(() => { window.location.reload(); }, 100); };
 
-  const toggleTorch = () => setTorchOn(!torchOn);
-
-  const switchMode = (mode: 'nafdac' | 'barcode') => {
-    setScanMode(mode);
-  };
-
   return (
     <div className="min-h-screen bg-surface flex flex-col relative">
-      {/* Header */}
       <header className="fixed top-0 w-full z-50 pt-safe bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
         <div className="h-16 px-space-md max-w-[480px] mx-auto flex items-center justify-between">
           <div className="flex items-center gap-space-sm">
@@ -398,7 +380,7 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
           <div className="flex items-center justify-center w-full pt-1">
             <div className="inline-flex p-1 bg-surface-container rounded-full shadow-inner gap-1">
               <button
-                onClick={() => switchMode('nafdac')}
+                onClick={() => setScanMode('nafdac')}
                 className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full font-label-md transition-all active:scale-95 ${
                   scanMode === 'nafdac' ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'
                 }`}
@@ -407,7 +389,7 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
                 <span>NAFDAC OCR</span>
               </button>
               <button
-                onClick={() => switchMode('barcode')}
+                onClick={() => setScanMode('barcode')}
                 className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full font-label-md transition-all active:scale-95 ${
                   scanMode === 'barcode' ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'
                 }`}
@@ -420,13 +402,9 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
 
           {/* Viewfinder */}
           <div className="relative w-full rounded-3xl overflow-hidden shadow-xl aspect-[4/5] bg-inverse-surface flex flex-col justify-between p-4">
-            {/* Camera Feed */}
             <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" style={{ opacity: cameraReady && !capturedImage && !error ? 1 : 0 }} />
-            
-            {/* Gradient Overlays */}
             <div className="absolute inset-0 bg-gradient-to-b from-inverse-surface/80 via-transparent to-inverse-surface/90 pointer-events-none"></div>
 
-            {/* Top Controls */}
             <div className="relative z-10 flex items-center justify-between w-full">
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-inverse-surface/85 backdrop-blur-md shadow-md">
                 <span className="w-2 h-2 rounded-full bg-secondary-container animate-ping"></span>
@@ -435,7 +413,7 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <button onClick={toggleTorch} className={`w-10 h-10 rounded-full backdrop-blur-md flex items-center justify-center shadow-md active:scale-90 transition-transform ${torchOn ? 'bg-secondary-container text-on-secondary-container' : 'bg-inverse-surface/80 text-inverse-on-surface'}`}>
+                <button onClick={() => setTorchOn(!torchOn)} className={`w-10 h-10 rounded-full backdrop-blur-md flex items-center justify-center shadow-md active:scale-90 transition-transform ${torchOn ? 'bg-secondary-container text-on-secondary-container' : 'bg-inverse-surface/80 text-inverse-on-surface'}`}>
                   <span className="material-symbols-outlined text-[20px]">{torchOn ? 'flash_off' : 'flash_on'}</span>
                 </button>
                 <button className="w-10 h-10 rounded-full bg-inverse-surface/80 backdrop-blur-md text-inverse-on-surface flex items-center justify-center shadow-md active:scale-90 transition-transform">
@@ -444,7 +422,6 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
               </div>
             </div>
 
-            {/* Reticle */}
             <div className="relative z-10 my-auto self-center w-full max-w-[280px] h-[190px] flex items-center justify-center">
               <div className="absolute inset-0 rounded-2xl pointer-events-none">
                 <span className="absolute top-0 left-0 w-8 h-8 rounded-tl-xl border-t-[4px] border-l-[4px] border-secondary-container shadow-[0_0_12px_rgba(108,248,187,0.7)]"></span>
@@ -458,7 +435,6 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
               </div>
             </div>
 
-            {/* Bottom Status */}
             <div className="relative z-10 w-full flex items-center justify-between pt-2">
               <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container/20 backdrop-blur-md">
                 <span className="material-symbols-outlined text-secondary-container text-[16px]" style={{ fontVariationSettings: "'FILL' 1" }}>verified</span>
@@ -471,7 +447,7 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
             </div>
           </div>
 
-          {/* Bottom Controls - CAPTURE BUTTON RESTORED */}
+          {/* Capture Controls */}
           <div className="bg-surface-container-low rounded-2xl p-4 flex items-center justify-center gap-6">
             <button onClick={() => fileInputRef.current?.click()} className="w-14 h-14 bg-surface-container flex items-center justify-center rounded-full transition-colors active:scale-95" aria-label="Upload photo">
               <span className="material-symbols-outlined text-on-surface-variant text-[24px]">photo_library</span>
@@ -488,8 +464,8 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
             </button>
           </div>
 
-          {/* Detection Result Card */}
-          <div className="w-full bg-surface-container-lowest rounded-3xl p-5 shadow-[0px_8px_24px_-4px_rgba(88,53,176,0.06),0px_2px_6px_-1px_rgba(15,23,42,0.03)] space-y-4">
+          {/* Detection Card */}
+          <div className="w-full bg-surface-container-lowest rounded-3xl p-5 shadow-[0px_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-4">
             <div className="flex items-center justify-between p-3 rounded-2xl bg-surface-container-low">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-primary-fixed flex items-center justify-center shrink-0">
@@ -554,10 +530,6 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
   );
 };
 
-
-
-
-
 // ============================================================================
 // BARCODE ENTRY
 // ============================================================================
@@ -598,14 +570,6 @@ const BarcodeEntry: React.FC<{ onSubmit: (barcode: string) => void; onBack: () =
                 <Search className="w-5 h-5" />Verify Barcode
               </button>
             </form>
-            <div className="bg-purple-50 border border-purple-100 rounded-2xl p-4 mt-6 mb-4">
-              <p className="text-xs text-purple-800 font-medium mb-2">Example Barcodes (tap to try):</p>
-              <div className="flex flex-wrap gap-2">
-                {['6156000100158', '5449000000996', '7613034262288'].map(code => (
-                  <button key={code} type="button" onClick={() => setBarcode(code)} className="px-3 py-1.5 bg-white border border-purple-200 rounded-lg text-xs font-mono text-purple-700 hover:bg-purple-50">{code}</button>
-                ))}
-              </div>
-            </div>
           </main>
         </div>
       </div>
@@ -659,14 +623,6 @@ const ManualCheck: React.FC<{ onSubmit: (nafdacNumber: string) => void; onBack: 
                 <Search className="w-5 h-5" />Verify Product
               </button>
             </form>
-            <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4 mt-6 mb-4">
-              <p className="text-xs text-blue-800 font-medium mb-2">Example NAFDAC Numbers (tap to try):</p>
-              <div className="flex flex-wrap gap-2">
-                {['A4-0123', '04-0123', '01-2345', 'A2-0789', '08-7712'].map(num => (
-                  <button key={num} type="button" onClick={() => handleNafdacChange(num)} className="px-3 py-1.5 bg-white border border-blue-200 rounded-lg text-sm font-mono text-blue-700 hover:bg-blue-50">{num}</button>
-                ))}
-              </div>
-            </div>
           </main>
         </div>
       </div>
@@ -720,13 +676,11 @@ const ProcessingScreen: React.FC<{ stage: ProcessingStage; currentSource?: strin
   );
 };
 
-
 // ============================================================================
-// RESULTS DASHBOARD (Stitch Design)
+// RESULTS DASHBOARD
 // ============================================================================
 
 const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (screen: AppScreen) => void; onRescan: () => void }> = ({ result, onNavigate, onRescan }) => {
-  // Status configuration
   const isSafe = result.overallStatus === 'safe';
   const isWarning = result.overallStatus === 'warning';
   const isCounterfeit = result.overallStatus === 'counterfeit';
@@ -735,7 +689,6 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
     safe: {
       gradient: 'from-secondary-container/20 to-surface-container-lowest',
       iconBg: 'bg-secondary-container/30',
-      iconColor: 'text-secondary',
       icon: 'verified',
       pillBg: 'bg-secondary-container/40',
       pillText: 'text-on-secondary-container',
@@ -749,7 +702,6 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
     warning: {
       gradient: 'from-amber-50 to-surface-container-lowest',
       iconBg: 'bg-amber-100/50',
-      iconColor: 'text-amber-700',
       icon: 'warning',
       pillBg: 'bg-amber-100',
       pillText: 'text-amber-800',
@@ -763,7 +715,6 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
     counterfeit: {
       gradient: 'from-tertiary-fixed/30 to-surface-container-lowest',
       iconBg: 'bg-tertiary-fixed/50',
-      iconColor: 'text-tertiary',
       icon: 'block',
       pillBg: 'bg-tertiary-fixed',
       pillText: 'text-on-tertiary-fixed-variant',
@@ -777,7 +728,6 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
     pending: {
       gradient: 'from-surface-container to-surface-container-lowest',
       iconBg: 'bg-surface-container-high',
-      iconColor: 'text-on-surface-variant',
       icon: 'hourglass_empty',
       pillBg: 'bg-surface-container',
       pillText: 'text-on-surface-variant',
@@ -792,36 +742,15 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
 
   const config = statusConfig[result.overallStatus] || statusConfig.pending;
 
-  // WhatsApp share handler
   const shareOnWhatsApp = () => {
     const text = `ConfirmAm Verification Result%0A%0AProduct: ${result.productName || 'Unknown'}%0AStatus: ${config.headline}%0AConfidence: ${config.confidenceLabel}%0A%0AVerified via confirmam.vercel.app`;
     window.open(`https://wa.me/?text=${text}`, '_blank');
   };
 
-  // Physical security checklist items (generic, useful for most products)
-  const securityChecks = [
-    {
-      icon: 'verified_user',
-      title: 'Holographic Security Seal',
-      description: 'Genuine products have iridescent seals that shift colors under direct light. Counterfeits often have flat, printed stickers.',
-    },
-    {
-      icon: 'qr_code_scanner',
-      title: 'Scratch-and-Verify PIN',
-      description: 'Many Nigerian products have a scratch panel with a unique code. Send via SMS to the number on the pack for instant confirmation.',
-    },
-    {
-      icon: 'calendar_today',
-      title: 'Batch & Expiry Stamp',
-      description: 'Look for dot-matrix ink stamps (not printed labels) showing Batch No. and Expiry Date. Counterfeits often have smudged or missing stamps.',
-    },
-  ];
-
   return (
     <div className={`min-h-screen bg-gradient-to-b ${config.gradient}`}>
       <div className="md:max-w-2xl md:mx-auto md:py-8">
         <div className="md:bg-white md:rounded-3xl md:shadow-xl md:overflow-hidden">
-          {/* Header with Back Button */}
           <div className="bg-surface/80 backdrop-blur-xl px-5 pt-5 pb-4 md:rounded-t-3xl">
             <div className="flex items-center justify-between mb-4">
               <button onClick={() => onNavigate('home')} className="w-11 h-11 -ml-2 rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-colors active:scale-95">
@@ -835,13 +764,11 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
           </div>
 
           <div className="px-5 pb-8 space-y-4">
-            {/* Verification Hero Card */}
-            <div className="relative w-full rounded-3xl bg-surface-container-lowest p-space-lg shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06),0_2px_6px_-1px_rgba(15,23,42,0.03)] flex flex-col items-center text-center overflow-hidden">
-              {/* Ambient Glow */}
+            {/* Hero Card */}
+            <div className="relative w-full rounded-3xl bg-surface-container-lowest p-space-lg shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] flex flex-col items-center text-center overflow-hidden">
               <div className={`absolute -top-12 -right-12 w-36 h-36 rounded-full ${isSafe ? 'bg-secondary-container/20' : isCounterfeit ? 'bg-tertiary-fixed/20' : 'bg-amber-100/20'} blur-2xl pointer-events-none`}></div>
               <div className={`absolute -bottom-10 -left-10 w-32 h-32 rounded-full ${isSafe ? 'bg-primary-fixed/20' : isCounterfeit ? 'bg-tertiary-container/10' : 'bg-primary-fixed/10'} blur-xl pointer-events-none`}></div>
 
-              {/* Animated Status Badge */}
               <div className="relative mb-3 flex items-center justify-center">
                 <div className={`w-16 h-16 rounded-full ${config.iconBg} flex items-center justify-center ${isSafe ? 'animate-pulse' : ''}`}>
                   <div className={`w-12 h-12 rounded-full ${isSafe ? 'bg-secondary' : isCounterfeit ? 'bg-tertiary' : 'bg-amber-500'} flex items-center justify-center text-on-secondary shadow-md`}>
@@ -855,7 +782,6 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
                 )}
               </div>
 
-              {/* Official Verdict Pill */}
               <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full ${config.pillBg} ${config.pillText} mb-2`}>
                 {isSafe && <span className="w-2 h-2 rounded-full bg-secondary animate-ping"></span>}
                 <span className="font-label-sm text-label-sm uppercase tracking-wider font-bold">{config.pillLabel}</span>
@@ -864,7 +790,6 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
               <h2 className="font-headline-lg text-headline-lg text-on-surface mb-1">{config.headline}</h2>
               <p className="font-body-md text-body-md text-on-surface-variant max-w-[280px]">{config.subtitle}</p>
 
-              {/* Confidence Score Bar */}
               <div className="w-full mt-4 bg-surface-container-low rounded-2xl p-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="material-symbols-outlined text-secondary text-[20px]">shield_with_heart</span>
@@ -876,9 +801,9 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
               </div>
             </div>
 
-            {/* Product Detail Card */}
+            {/* Product Detail */}
             {(result.productName || result.manufacturer || result.nafdacNumber) && (
-              <div className="w-full rounded-3xl bg-surface-container-lowest p-space-lg shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06),0_2px_6px_-1px_rgba(15,23,42,0.03)]">
+              <div className="w-full rounded-3xl bg-surface-container-lowest p-space-lg shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)]">
                 <div className="flex items-start gap-3 mb-4">
                   <div className="w-14 h-14 rounded-2xl bg-surface-container-low flex items-center justify-center shrink-0 overflow-hidden">
                     <span className="material-symbols-outlined text-primary text-[32px]">medication</span>
@@ -898,7 +823,6 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
                   </div>
                 </div>
 
-                {/* Metadata Matrix */}
                 <div className="space-y-2.5 pt-2">
                   {result.nafdacNumber && (
                     <div className="flex items-center justify-between py-1.5 px-3 rounded-xl bg-surface-container-low">
@@ -925,7 +849,7 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
               </div>
             )}
 
-            {/* Scanned OCR Details (if camera was used) */}
+            {/* Scanned OCR Details */}
             {(result.batchNumber || result.expiryDate || result.ocrManufacturer) && (
               <div className="bg-primary-fixed/30 border border-primary-fixed rounded-2xl p-4">
                 <h3 className="text-base font-bold text-primary mb-3 flex items-center gap-2">
@@ -956,7 +880,7 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
               </div>
             )}
 
-            {/* Multi-Source Cross-Reference Section */}
+            {/* Multi-Source Cards */}
             <div className="w-full">
               <div className="flex items-center justify-between mb-2 px-1">
                 <span className="font-label-lg text-label-lg text-on-surface font-bold tracking-tight">Verified Data Sources</span>
@@ -972,64 +896,24 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
               </div>
             </div>
 
-            {/* Physical Security Checklist */}
-            <div className="w-full rounded-3xl bg-surface-container-lowest p-space-lg shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06),0_2px_6px_-1px_rgba(15,23,42,0.03)]">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="font-headline-sm text-headline-sm text-on-surface">Physical Security Check</h3>
-                <span className="font-label-sm text-label-sm uppercase tracking-wide text-primary-container bg-primary-fixed px-2 py-0.5 rounded-full">Inspection</span>
-              </div>
-              <p className="font-body-sm text-body-sm text-on-surface-variant mb-4">
-                Compare your physical pack against these authenticated manufacturer security traits:
-              </p>
-              <div className="space-y-3">
-                {securityChecks.map((item, idx) => (
-                  <div key={idx} className="flex items-start gap-3 p-3 rounded-2xl bg-surface-container-low">
-                    <div className="w-7 h-7 rounded-full bg-surface-container-lowest flex items-center justify-center text-secondary shrink-0 mt-0.5 shadow-sm">
-                      <span className="material-symbols-outlined text-[16px]">{item.icon}</span>
-                    </div>
-                    <div>
-                      <div className="font-label-lg text-label-lg text-on-surface font-semibold">{item.title}</div>
-                      <p className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">{item.description}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Action CTAs */}
+            {/* Actions */}
             <div className="flex flex-col gap-3 pt-2">
-              {/* Primary: Verify Another */}
-              <button
-                onClick={onRescan}
-                className="w-full h-14 rounded-2xl bg-primary text-on-primary font-label-lg text-label-lg flex items-center justify-center gap-2 shadow-[0_4px_14px_rgba(88,53,176,0.35)] active:scale-[0.98] transition-all"
-              >
+              <button onClick={onRescan} className="w-full h-14 rounded-2xl bg-primary text-on-primary font-label-lg text-label-lg flex items-center justify-center gap-2 shadow-[0_4px_14px_rgba(88,53,176,0.35)] active:scale-[0.98] transition-all">
                 <span className="material-symbols-outlined text-[20px]">qr_code_scanner</span>
                 <span>Verify Another Item</span>
               </button>
-
-              {/* Secondary: WhatsApp Share */}
-              <button
-                onClick={shareOnWhatsApp}
-                className="w-full h-14 rounded-2xl bg-surface-container-lowest text-on-surface font-label-lg text-label-lg flex items-center justify-center gap-2 shadow-sm hover:bg-surface-container-low active:scale-[0.98] transition-all"
-              >
+              <button onClick={shareOnWhatsApp} className="w-full h-14 rounded-2xl bg-surface-container-lowest text-on-surface font-label-lg text-label-lg flex items-center justify-center gap-2 shadow-sm hover:bg-surface-container-low active:scale-[0.98] transition-all">
                 <span className="material-symbols-outlined text-secondary text-[20px]">share</span>
                 <span>Share Certificate on WhatsApp</span>
               </button>
-
-              {/* Tertiary: Report Suspicion (only for non-safe results) */}
               {!isSafe && (
                 <div className="text-center pt-2">
-                  <button
-                    onClick={() => onNavigate('home')}
-                    className="inline-flex items-center gap-1.5 font-label-md text-label-md text-tertiary hover:underline transition-all"
-                  >
+                  <button onClick={() => onNavigate('home')} className="inline-flex items-center gap-1.5 font-label-md text-label-md text-tertiary hover:underline transition-all">
                     <span className="material-symbols-outlined text-[16px]">flag</span>
                     <span>Suspect tampering or fake packaging? Report to NAFDAC</span>
                   </button>
                 </div>
               )}
-
-              {/* Counterfeit-specific: Emergency Report */}
               {isCounterfeit && (
                 <div className="bg-tertiary-fixed/30 border border-tertiary-fixed rounded-2xl p-4 mt-2">
                   <h3 className="text-base font-bold text-tertiary mb-3 flex items-center gap-2">
@@ -1037,26 +921,11 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
                     Report This Product
                   </h3>
                   <div className="space-y-2">
-                    <a
-                      href="tel:08006233221"
-                      className="flex items-center gap-2 bg-surface-container-lowest border border-tertiary-fixed rounded-xl p-3 active:bg-tertiary-fixed/20"
-                    >
+                    <a href="tel:08006233221" className="flex items-center gap-2 bg-surface-container-lowest border border-tertiary-fixed rounded-xl p-3 active:bg-tertiary-fixed/20">
                       <Phone className="w-5 h-5 text-tertiary" />
                       <div>
                         <p className="text-sm font-bold text-tertiary">Call NAFDAC Hotline</p>
                         <p className="text-xs text-tertiary/80">0800-NAFDAC-1 (0800-6233-221)</p>
-                      </div>
-                    </a>
-                    <a
-                      href="https://greenbook.nafdac.gov.ng/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-2 bg-surface-container-lowest border border-tertiary-fixed rounded-xl p-3 active:bg-tertiary-fixed/20"
-                    >
-                      <ExternalLink className="w-5 h-5 text-tertiary" />
-                      <div>
-                        <p className="text-sm font-bold text-tertiary">Search NAFDAC Greenbook</p>
-                        <p className="text-xs text-tertiary/80">greenbook.nafdac.gov.ng</p>
                       </div>
                     </a>
                   </div>
@@ -1064,7 +933,6 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
               )}
             </div>
 
-            {/* Timestamp */}
             <p className="text-center text-xs text-on-surface-variant pb-4">
               Verified on {result.timestamp.toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}
             </p>
@@ -1074,7 +942,6 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
     </div>
   );
 };
-
 
 // ============================================================================
 // SOURCE CARD
@@ -1159,46 +1026,7 @@ const SourceCard: React.FC<{ source: SourceResult }> = ({ source }) => {
 };
 
 // ============================================================================
-// BOTTOM NAVIGATION (Stitch)
-// ============================================================================
-
-const BottomNav: React.FC<{ activePath: string; onNavigate: (path: string) => void }> = ({ activePath, onNavigate }) => {
-  const items = [
-    { path: 'verify', label: 'Verify', icon: Shield },
-    { path: 'history', label: 'History', icon: History },
-    { path: 'report', label: 'Report', icon: Megaphone },
-    { path: 'directory', label: 'Directory', icon: BookOpen },
-  ];
-  return (
-    <nav className="fixed bottom-0 w-full z-50 pb-safe bg-surface/85 backdrop-blur-xl shadow-[0_-4px_20px_rgba(88,53,176,0.06)]">
-      <div className="max-w-[480px] mx-auto h-20 px-space-sm flex items-center justify-around">
-        {items.map((item) => {
-          const isActive = item.path === activePath;
-          const Icon = item.icon;
-          return (
-            <button
-              key={item.path}
-              onClick={() => onNavigate(item.path)}
-              className={`flex flex-col items-center justify-center w-16 h-14 rounded-2xl transition-colors ${isActive ? 'text-primary font-semibold' : 'text-on-surface-variant hover:text-on-surface'}`}
-            >
-              <Icon className="w-6 h-6" />
-              <span className="font-label-md text-label-md mt-0.5">{item.label}</span>
-            </button>
-          );
-        })}
-      </div>
-    </nav>
-  );
-};
-
-// ============================================================================
-// MAIN APP
-// ============================================================================
-
-
-
-// ============================================================================
-// REPORT COUNTERFEIT SCREEN (Stitch Design)
+// REPORT SCREEN
 // ============================================================================
 
 const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
@@ -1221,9 +1049,7 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   ];
 
   const toggleAnomaly = (id: string) => {
-    setAnomalies(prev => 
-      prev.includes(id) ? prev.filter(a => a !== id) : [...prev, id]
-    );
+    setAnomalies(prev => prev.includes(id) ? prev.filter(a => a !== id) : [...prev, id]);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -1245,7 +1071,6 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
   return (
     <div className="min-h-screen bg-surface flex flex-col relative">
-      {/* Header */}
       <header className="fixed top-0 w-full z-50 pt-safe bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
         <div className="h-16 px-space-md max-w-[480px] mx-auto flex items-center justify-between">
           <div className="flex items-center gap-space-sm">
@@ -1262,8 +1087,6 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
       <main className="flex-1 flex flex-col relative w-full max-w-[480px] mx-auto px-space-md pt-20 pb-24 bg-surface">
         <div className="flex flex-col w-full pb-8 space-y-space-md">
-          
-          {/* Priority Banner */}
           <div className="bg-surface-container-lowest rounded-3xl p-space-md shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] relative overflow-hidden">
             <div className="absolute -right-6 -top-6 w-24 h-24 bg-tertiary-container/10 rounded-full blur-2xl pointer-events-none"></div>
             <div className="flex items-start gap-space-sm relative z-10">
@@ -1292,10 +1115,7 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             </a>
           </div>
 
-          {/* Form */}
           <form className="space-y-space-md" onSubmit={handleSubmit}>
-            
-            {/* Card 1: Product Identification */}
             <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-4">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-primary-container"></span>
@@ -1305,13 +1125,7 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 <label className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold">Product Brand / Name *</label>
                 <div className="relative flex items-center">
                   <span className="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">medication</span>
-                  <input 
-                    value={productName}
-                    onChange={(e) => setProductName(e.target.value)}
-                    required
-                    className="w-full h-14 pl-11 pr-4 py-3 bg-surface-container-low text-on-surface rounded-2xl font-body-md text-body-md placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary-container transition-all"
-                    placeholder="e.g. Coartem 80/480mg, Eva Water"
-                  />
+                  <input value={productName} onChange={(e) => setProductName(e.target.value)} required className="w-full h-14 pl-11 pr-4 py-3 bg-surface-container-low text-on-surface rounded-2xl font-body-md text-body-md placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary-container transition-all" placeholder="e.g. Coartem 80/480mg, Eva Water" />
                 </div>
               </div>
               <div className="space-y-1.5">
@@ -1321,17 +1135,11 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 </div>
                 <div className="relative flex items-center">
                   <span className="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">verified</span>
-                  <input 
-                    value={nafdacNumber}
-                    onChange={(e) => setNafdacNumber(e.target.value.toUpperCase())}
-                    className="w-full h-14 pl-11 pr-4 py-3 bg-surface-container-low text-on-surface rounded-2xl font-body-md text-body-md placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary-container uppercase transition-all"
-                    placeholder="e.g. A4-1234 or B2-9876"
-                  />
+                  <input value={nafdacNumber} onChange={(e) => setNafdacNumber(e.target.value.toUpperCase())} className="w-full h-14 pl-11 pr-4 py-3 bg-surface-container-low text-on-surface rounded-2xl font-body-md text-body-md placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary-container uppercase transition-all" placeholder="e.g. A4-1234 or B2-9876" />
                 </div>
               </div>
             </div>
 
-            {/* Card 2: Red Flags */}
             <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-3.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -1342,16 +1150,7 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </div>
               <div className="flex flex-wrap gap-2 pt-1">
                 {anomalyOptions.map(opt => (
-                  <button 
-                    key={opt.id}
-                    type="button"
-                    onClick={() => toggleAnomaly(opt.id)}
-                    className={`flex items-center gap-1.5 px-3 py-2 rounded-full font-label-md text-label-md transition-all ${
-                      anomalies.includes(opt.id) 
-                        ? 'bg-primary text-on-primary' 
-                        : 'bg-surface-container-low text-on-surface-variant'
-                    }`}
-                  >
+                  <button key={opt.id} type="button" onClick={() => toggleAnomaly(opt.id)} className={`flex items-center gap-1.5 px-3 py-2 rounded-full font-label-md text-label-md transition-all ${anomalies.includes(opt.id) ? 'bg-primary text-on-primary' : 'bg-surface-container-low text-on-surface-variant'}`}>
                     <span className="material-symbols-outlined text-[16px]">{opt.icon}</span>
                     <span>{opt.label}</span>
                   </button>
@@ -1359,7 +1158,6 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </div>
             </div>
 
-            {/* Card 3: Location */}
             <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-4">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-secondary"></span>
@@ -1369,12 +1167,7 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 <label className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold">State of Incident *</label>
                 <div className="relative flex items-center">
                   <span className="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">map</span>
-                  <select 
-                    value={state}
-                    onChange={(e) => setState(e.target.value)}
-                    required
-                    className="w-full h-14 pl-11 pr-8 py-3 bg-surface-container-low text-on-surface rounded-2xl font-body-md text-body-md focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary-container appearance-none transition-all cursor-pointer"
-                  >
+                  <select value={state} onChange={(e) => setState(e.target.value)} required className="w-full h-14 pl-11 pr-8 py-3 bg-surface-container-low text-on-surface rounded-2xl font-body-md text-body-md focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary-container appearance-none transition-all cursor-pointer">
                     <option value="" disabled>Select Nigerian State</option>
                     <option value="lagos">Lagos State</option>
                     <option value="abuja">FCT Abuja</option>
@@ -1391,56 +1184,11 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 <label className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold">Store Name & Marketplace *</label>
                 <div className="relative flex items-center">
                   <span className="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">storefront</span>
-                  <input 
-                    value={marketSpot}
-                    onChange={(e) => setMarketSpot(e.target.value)}
-                    required
-                    className="w-full h-14 pl-11 pr-4 py-3 bg-surface-container-low text-on-surface rounded-2xl font-body-md text-body-md placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary-container transition-all"
-                    placeholder="e.g. Idumota Market, Shop 42"
-                  />
+                  <input value={marketSpot} onChange={(e) => setMarketSpot(e.target.value)} required className="w-full h-14 pl-11 pr-4 py-3 bg-surface-container-low text-on-surface rounded-2xl font-body-md text-body-md placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary-container transition-all" placeholder="e.g. Idumota Market, Shop 42" />
                 </div>
               </div>
             </div>
 
-            {/* Card 4: Evidence */}
-            <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-primary-container"></span>
-                  <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">4. Photographic Proof</h2>
-                </div>
-                <span className="font-label-sm text-label-sm text-secondary font-bold">High Priority</span>
-              </div>
-              <p className="font-body-sm text-body-sm text-on-surface-variant">Upload clear photos showing batch number, NAFDAC stamp, or receipt.</p>
-              <div className="space-y-2.5">
-                <button type="button" className="w-full p-4 rounded-2xl bg-surface-container-low flex items-center justify-between hover:bg-surface-container active:scale-[0.99] transition-all text-left group">
-                  <div className="flex items-center gap-3.5">
-                    <div className="w-10 h-10 rounded-xl bg-surface-container-lowest flex items-center justify-center text-primary group-hover:scale-105 transition-transform shadow-xs">
-                      <span className="material-symbols-outlined text-[22px]">photo_camera</span>
-                    </div>
-                    <div>
-                      <p className="font-label-lg text-label-lg text-on-surface font-bold">Snap product photo</p>
-                      <p className="font-body-sm text-body-sm text-on-surface-variant">Use camera to capture packaging</p>
-                    </div>
-                  </div>
-                  <span className="material-symbols-outlined text-outline text-[20px]">chevron_right</span>
-                </button>
-                <button type="button" className="w-full p-4 rounded-2xl bg-surface-container-low flex items-center justify-between hover:bg-surface-container active:scale-[0.99] transition-all text-left group">
-                  <div className="flex items-center gap-3.5">
-                    <div className="w-10 h-10 rounded-xl bg-surface-container-lowest flex items-center justify-center text-primary group-hover:scale-105 transition-transform shadow-xs">
-                      <span className="material-symbols-outlined text-[22px]">upload_file</span>
-                    </div>
-                    <div>
-                      <p className="font-label-lg text-label-lg text-on-surface font-bold">Upload screenshot or PDF</p>
-                      <p className="font-body-sm text-body-sm text-on-surface-variant">Attach receipt or packaging image</p>
-                    </div>
-                  </div>
-                  <span className="material-symbols-outlined text-outline text-[20px]">chevron_right</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Card 5: Whistleblower */}
             <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-start gap-3">
@@ -1462,19 +1210,12 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                   <label className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold">Direct Phone for Follow-Up</label>
                   <div className="relative flex items-center">
                     <span className="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">call</span>
-                    <input 
-                      value={whistlePhone}
-                      onChange={(e) => setWhistlePhone(e.target.value)}
-                      type="tel"
-                      className="w-full h-12 pl-11 pr-4 py-2.5 bg-surface-container-low text-on-surface rounded-2xl font-body-md text-body-md placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary-container transition-all"
-                      placeholder="080 0000 0000 (Confidential)"
-                    />
+                    <input value={whistlePhone} onChange={(e) => setWhistlePhone(e.target.value)} type="tel" className="w-full h-12 pl-11 pr-4 py-2.5 bg-surface-container-low text-on-surface rounded-2xl font-body-md text-body-md placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary-container transition-all" placeholder="080 0000 0000 (Confidential)" />
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Submit CTA */}
             <div className="pt-2 space-y-3">
               <button type="submit" className="w-full h-14 rounded-2xl bg-tertiary text-on-tertiary font-headline-sm text-headline-sm font-bold flex items-center justify-center gap-2 shadow-[0_8px_20px_rgba(119,0,13,0.3)] hover:opacity-95 active:scale-[0.98] transition-all">
                 <span className="material-symbols-outlined text-[22px]">send</span>
@@ -1486,26 +1227,9 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </div>
             </div>
           </form>
-
-          {/* Track Case Footer */}
-          <div className="p-4 rounded-3xl bg-surface-container-low flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-surface-container flex items-center justify-center text-primary">
-                <span className="material-symbols-outlined text-[20px]">track_changes</span>
-              </div>
-              <div>
-                <p className="font-label-md text-label-md font-bold text-on-surface">Track My Case File</p>
-                <p className="font-body-sm text-body-sm text-on-surface-variant">Check status of your earlier incident filings</p>
-              </div>
-            </div>
-            <button type="button" className="px-3.5 py-1.5 rounded-full bg-surface-container-lowest text-primary font-label-md text-label-md font-bold shadow-xs active:scale-95 transition-transform">
-              Track
-            </button>
-          </div>
         </div>
       </main>
 
-      {/* Success Modal */}
       {showSuccess && (
         <div className="fixed inset-0 z-[60] bg-inverse-surface/60 backdrop-blur-sm flex items-end justify-center p-0 transition-opacity">
           <div className="w-full max-w-[480px] bg-surface-container-lowest rounded-t-[32px] p-6 pb-10 space-y-4 shadow-2xl animate-fade-up">
@@ -1543,6 +1267,42 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   );
 };
 
+// ============================================================================
+// BOTTOM NAVIGATION
+// ============================================================================
+
+const BottomNav: React.FC<{ activePath: string; onNavigate: (path: string) => void }> = ({ activePath, onNavigate }) => {
+  const items = [
+    { path: 'verify', label: 'Verify', icon: Shield },
+    { path: 'history', label: 'History', icon: History },
+    { path: 'report', label: 'Report', icon: Megaphone },
+    { path: 'directory', label: 'Directory', icon: BookOpen },
+  ];
+  return (
+    <nav className="fixed bottom-0 w-full z-50 pb-safe bg-surface/85 backdrop-blur-xl shadow-[0_-4px_20px_rgba(88,53,176,0.06)]">
+      <div className="max-w-[480px] mx-auto h-20 px-space-sm flex items-center justify-around">
+        {items.map((item) => {
+          const isActive = item.path === activePath;
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.path}
+              onClick={() => onNavigate(item.path)}
+              className={`flex flex-col items-center justify-center w-16 h-14 rounded-2xl transition-colors ${isActive ? 'text-primary font-semibold' : 'text-on-surface-variant hover:text-on-surface'}`}
+            >
+              <Icon className="w-6 h-6" />
+              <span className="font-label-md text-label-md mt-0.5">{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+};
+
+// ============================================================================
+// MAIN APP
+// ============================================================================
 
 function App() {
   const [currentScreen, setCurrentScreen] = useState<AppScreen>('home');
@@ -1615,6 +1375,17 @@ function App() {
     runVerification(input, 'home');
   }, [runVerification]);
 
+  const handleBottomNav = useCallback((path: string) => {
+    if (path === 'verify') {
+      setCurrentScreen('home');
+    } else if (path === 'report') {
+      setCurrentScreen('report');
+    } else if (path === 'history' || path === 'directory') {
+      // Placeholder - show home for now
+      setCurrentScreen('home');
+    }
+  }, []);
+
   useEffect(() => {
     if (error) { const timer = setTimeout(() => setError(null), 5000); return () => clearTimeout(timer); }
   }, [error]);
@@ -1630,7 +1401,6 @@ function App() {
         </div>
       )}
 
-      {/* Header */}
       {currentScreen === 'home' && (
         <header className="fixed top-0 w-full z-50 pt-safe bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
           <div className="h-16 px-space-md max-w-[480px] mx-auto flex items-center justify-between">
@@ -1656,30 +1426,17 @@ function App() {
         </header>
       )}
 
-
-
-<main className={`flex-1 flex flex-col relative w-full max-w-[480px] mx-auto px-space-md ${currentScreen === 'home' ? 'pt-16 pb-24 bg-surface' : currentScreen === 'report' ? 'bg-surface' : ''}`}>
-
-
-      
-{currentScreen === 'home' && <HomeHub onNavigate={handleNavigate} onVerify={handleHomeVerify} />}
-{currentScreen === 'report' && <ReportScreen onBack={() => handleNavigate('home')} />}
-
-        
-    
+      <main className={`flex-1 flex flex-col relative w-full max-w-[480px] mx-auto px-space-md ${currentScreen === 'home' ? 'pt-16 pb-24 bg-surface' : currentScreen === 'report' ? 'bg-surface' : ''}`}>
+        {currentScreen === 'home' && <HomeHub onNavigate={handleNavigate} onVerify={handleHomeVerify} />}
         {currentScreen === 'camera' && <CameraCapture onCapture={handleImageCapture} onBack={() => handleNavigate('home')} />}
         {currentScreen === 'manual' && <ManualCheck onSubmit={(n) => runVerification({ nafdacNumber: n }, 'manual')} onBack={() => handleNavigate('home')} />}
         {currentScreen === 'barcode' && <BarcodeEntry onSubmit={(b) => runVerification({ barcode: b }, 'barcode')} onBack={() => handleNavigate('home')} />}
         {currentScreen === 'processing' && <ProcessingScreen stage={processingStage} currentSource={currentSource} />}
         {currentScreen === 'results' && verificationResult && <ResultsDashboard result={verificationResult} onNavigate={handleNavigate} onRescan={() => { setVerificationResult(null); setCurrentScreen('home'); }} />}
+        {currentScreen === 'report' && <ReportScreen onBack={() => handleNavigate('home')} />}
       </main>
 
-
-
-{currentScreen === 'home' && <BottomNav activePath="verify" onNavigate={(p) => { if (p === 'report') setCurrentScreen('report'); }} />}
-
-
-      
+      {(currentScreen === 'home' || currentScreen === 'report') && <BottomNav activePath={currentScreen === 'report' ? 'report' : 'verify'} onNavigate={handleBottomNav} />}
     </div>
   );
 }
