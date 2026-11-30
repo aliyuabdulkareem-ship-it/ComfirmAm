@@ -1195,6 +1195,355 @@ const BottomNav: React.FC<{ activePath: string; onNavigate: (path: string) => vo
 // MAIN APP
 // ============================================================================
 
+
+
+// ============================================================================
+// REPORT COUNTERFEIT SCREEN (Stitch Design)
+// ============================================================================
+
+const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
+  const [productName, setProductName] = useState('');
+  const [nafdacNumber, setNafdacNumber] = useState('');
+  const [anomalies, setAnomalies] = useState<string[]>([]);
+  const [state, setState] = useState('');
+  const [marketSpot, setMarketSpot] = useState('');
+  const [isAnonymous, setIsAnonymous] = useState(true);
+  const [whistlePhone, setWhistlePhone] = useState('');
+  const [showSuccess, setShowSuccess] = useState(false);
+  const [ticketId, setTicketId] = useState('');
+
+  const anomalyOptions = [
+    { id: 'faded', icon: 'visibility_off', label: 'Faded packaging' },
+    { id: 'smell', icon: 'warning', label: 'Suspicious smell/taste' },
+    { id: 'no_nafdac', icon: 'do_not_disturb_on', label: 'No NAFDAC number' },
+    { id: 'expired', icon: 'event_repeat', label: 'Expired re-labelled' },
+    { id: 'barcode', icon: 'qr_code_scanner', label: 'Mismatched barcode' },
+  ];
+
+  const toggleAnomaly = (id: string) => {
+    setAnomalies(prev => 
+      prev.includes(id) ? prev.filter(a => a !== id) : [...prev, id]
+    );
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const newTicket = '#IED-' + Math.floor(10000 + Math.random() * 90000);
+    setTicketId(newTicket);
+    setShowSuccess(true);
+  };
+
+  const closeSuccess = () => {
+    setShowSuccess(false);
+    setProductName('');
+    setNafdacNumber('');
+    setAnomalies([]);
+    setState('');
+    setMarketSpot('');
+    onBack();
+  };
+
+  return (
+    <div className="min-h-screen bg-surface flex flex-col relative">
+      {/* Header */}
+      <header className="fixed top-0 w-full z-50 pt-safe bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+        <div className="h-16 px-space-md max-w-[480px] mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-space-sm">
+            <button onClick={onBack} className="w-11 h-11 -ml-2 rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-colors active:scale-95">
+              <ArrowLeft className="w-6 h-6" />
+            </button>
+            <h1 className="font-headline-sm text-headline-sm text-on-surface truncate">Report Counterfeit</h1>
+          </div>
+          <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-on-primary text-[18px]">person</span>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 flex flex-col relative w-full max-w-[480px] mx-auto px-space-md pt-20 pb-24 bg-surface">
+        <div className="flex flex-col w-full pb-8 space-y-space-md">
+          
+          {/* Priority Banner */}
+          <div className="bg-surface-container-lowest rounded-3xl p-space-md shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] relative overflow-hidden">
+            <div className="absolute -right-6 -top-6 w-24 h-24 bg-tertiary-container/10 rounded-full blur-2xl pointer-events-none"></div>
+            <div className="flex items-start gap-space-sm relative z-10">
+              <div className="w-10 h-10 rounded-2xl bg-tertiary-fixed flex items-center justify-center text-tertiary shrink-0 shadow-sm">
+                <span className="material-symbols-outlined text-[22px]" style={{ fontVariationSettings: "'FILL' 1" }}>shield_with_heart</span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-headline-sm text-headline-sm text-on-surface font-bold">Report Counterfeit</span>
+                  <span className="px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant font-label-sm text-label-sm font-bold uppercase tracking-wider">Priority IED</span>
+                </div>
+                <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
+                  Direct secure pipeline to NAFDAC Investigation & Enforcement Directorate.
+                </p>
+              </div>
+            </div>
+            <a className="mt-3.5 flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-surface-container-low active:scale-[0.99] transition-transform" href="tel:08006233221">
+              <div className="flex items-center gap-2">
+                <span className="flex h-2 w-2 rounded-full bg-secondary animate-ping"></span>
+                <span className="font-label-md text-label-md text-secondary font-semibold">Toll-Free Immediate Dispatch</span>
+              </div>
+              <div className="flex items-center gap-1 text-primary">
+                <span className="font-label-md text-label-md font-bold">0800-NAFDAC-1</span>
+                <span className="material-symbols-outlined text-[16px]">call</span>
+              </div>
+            </a>
+          </div>
+
+          {/* Form */}
+          <form className="space-y-space-md" onSubmit={handleSubmit}>
+            
+            {/* Card 1: Product Identification */}
+            <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-4">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-primary-container"></span>
+                <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">1. Suspect Product</h2>
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold">Product Brand / Name *</label>
+                <div className="relative flex items-center">
+                  <span className="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">medication</span>
+                  <input 
+                    value={productName}
+                    onChange={(e) => setProductName(e.target.value)}
+                    required
+                    className="w-full h-14 pl-11 pr-4 py-3 bg-surface-container-low text-on-surface rounded-2xl font-body-md text-body-md placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary-container transition-all"
+                    placeholder="e.g. Coartem 80/480mg, Eva Water"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold">NAFDAC Registration No.</label>
+                  <button type="button" onClick={() => setNafdacNumber('NONE VISIBLE')} className="font-label-sm text-label-sm text-primary font-bold hover:underline">None Visible</button>
+                </div>
+                <div className="relative flex items-center">
+                  <span className="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">verified</span>
+                  <input 
+                    value={nafdacNumber}
+                    onChange={(e) => setNafdacNumber(e.target.value.toUpperCase())}
+                    className="w-full h-14 pl-11 pr-4 py-3 bg-surface-container-low text-on-surface rounded-2xl font-body-md text-body-md placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary-container uppercase transition-all"
+                    placeholder="e.g. A4-1234 or B2-9876"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Card 2: Red Flags */}
+            <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-3.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-tertiary"></span>
+                  <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">2. Red Flags Observed</h2>
+                </div>
+                <span className="font-label-sm text-label-sm text-outline">Select all</span>
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                {anomalyOptions.map(opt => (
+                  <button 
+                    key={opt.id}
+                    type="button"
+                    onClick={() => toggleAnomaly(opt.id)}
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-full font-label-md text-label-md transition-all ${
+                      anomalies.includes(opt.id) 
+                        ? 'bg-primary text-on-primary' 
+                        : 'bg-surface-container-low text-on-surface-variant'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[16px]">{opt.icon}</span>
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Card 3: Location */}
+            <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-4">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-secondary"></span>
+                <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">3. Purchase Location</h2>
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold">State of Incident *</label>
+                <div className="relative flex items-center">
+                  <span className="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">map</span>
+                  <select 
+                    value={state}
+                    onChange={(e) => setState(e.target.value)}
+                    required
+                    className="w-full h-14 pl-11 pr-8 py-3 bg-surface-container-low text-on-surface rounded-2xl font-body-md text-body-md focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary-container appearance-none transition-all cursor-pointer"
+                  >
+                    <option value="" disabled>Select Nigerian State</option>
+                    <option value="lagos">Lagos State</option>
+                    <option value="abuja">FCT Abuja</option>
+                    <option value="kano">Kano State</option>
+                    <option value="rivers">Rivers State</option>
+                    <option value="anambra">Anambra (Onitsha Axis)</option>
+                    <option value="oyo">Oyo State</option>
+                    <option value="other">Other State</option>
+                  </select>
+                  <span className="material-symbols-outlined absolute right-3.5 text-outline pointer-events-none text-[20px]">expand_more</span>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold">Store Name & Marketplace *</label>
+                <div className="relative flex items-center">
+                  <span className="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">storefront</span>
+                  <input 
+                    value={marketSpot}
+                    onChange={(e) => setMarketSpot(e.target.value)}
+                    required
+                    className="w-full h-14 pl-11 pr-4 py-3 bg-surface-container-low text-on-surface rounded-2xl font-body-md text-body-md placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary-container transition-all"
+                    placeholder="e.g. Idumota Market, Shop 42"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Card 4: Evidence */}
+            <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-primary-container"></span>
+                  <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">4. Photographic Proof</h2>
+                </div>
+                <span className="font-label-sm text-label-sm text-secondary font-bold">High Priority</span>
+              </div>
+              <p className="font-body-sm text-body-sm text-on-surface-variant">Upload clear photos showing batch number, NAFDAC stamp, or receipt.</p>
+              <div className="space-y-2.5">
+                <button type="button" className="w-full p-4 rounded-2xl bg-surface-container-low flex items-center justify-between hover:bg-surface-container active:scale-[0.99] transition-all text-left group">
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-10 h-10 rounded-xl bg-surface-container-lowest flex items-center justify-center text-primary group-hover:scale-105 transition-transform shadow-xs">
+                      <span className="material-symbols-outlined text-[22px]">photo_camera</span>
+                    </div>
+                    <div>
+                      <p className="font-label-lg text-label-lg text-on-surface font-bold">Snap product photo</p>
+                      <p className="font-body-sm text-body-sm text-on-surface-variant">Use camera to capture packaging</p>
+                    </div>
+                  </div>
+                  <span className="material-symbols-outlined text-outline text-[20px]">chevron_right</span>
+                </button>
+                <button type="button" className="w-full p-4 rounded-2xl bg-surface-container-low flex items-center justify-between hover:bg-surface-container active:scale-[0.99] transition-all text-left group">
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-10 h-10 rounded-xl bg-surface-container-lowest flex items-center justify-center text-primary group-hover:scale-105 transition-transform shadow-xs">
+                      <span className="material-symbols-outlined text-[22px]">upload_file</span>
+                    </div>
+                    <div>
+                      <p className="font-label-lg text-label-lg text-on-surface font-bold">Upload screenshot or PDF</p>
+                      <p className="font-body-sm text-body-sm text-on-surface-variant">Attach receipt or packaging image</p>
+                    </div>
+                  </div>
+                  <span className="material-symbols-outlined text-outline text-[20px]">chevron_right</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Card 5: Whistleblower */}
+            <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-start gap-3">
+                  <div className="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-on-surface-variant shrink-0 mt-0.5">
+                    <span className="material-symbols-outlined text-[20px]">lock_person</span>
+                  </div>
+                  <div>
+                    <span className="font-label-lg text-label-lg text-on-surface font-bold block">Submit Anonymously</span>
+                    <span className="font-body-sm text-body-sm text-on-surface-variant">Protected under Federal Whistleblower guidelines.</span>
+                  </div>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0 ml-2">
+                  <input type="checkbox" checked={isAnonymous} onChange={(e) => setIsAnonymous(e.target.checked)} className="sr-only peer" />
+                  <div className="w-12 h-7 bg-surface-container-highest peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-surface-container-lowest after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-primary-container"></div>
+                </label>
+              </div>
+              {!isAnonymous && (
+                <div className="pt-2 space-y-1.5 transition-all">
+                  <label className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold">Direct Phone for Follow-Up</label>
+                  <div className="relative flex items-center">
+                    <span className="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">call</span>
+                    <input 
+                      value={whistlePhone}
+                      onChange={(e) => setWhistlePhone(e.target.value)}
+                      type="tel"
+                      className="w-full h-12 pl-11 pr-4 py-2.5 bg-surface-container-low text-on-surface rounded-2xl font-body-md text-body-md placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary-container transition-all"
+                      placeholder="080 0000 0000 (Confidential)"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Submit CTA */}
+            <div className="pt-2 space-y-3">
+              <button type="submit" className="w-full h-14 rounded-2xl bg-tertiary text-on-tertiary font-headline-sm text-headline-sm font-bold flex items-center justify-center gap-2 shadow-[0_8px_20px_rgba(119,0,13,0.3)] hover:opacity-95 active:scale-[0.98] transition-all">
+                <span className="material-symbols-outlined text-[22px]">send</span>
+                <span>Escalate to NAFDAC IED</span>
+              </button>
+              <div className="flex items-center justify-center gap-2 text-on-surface-variant">
+                <span className="material-symbols-outlined text-[16px] text-secondary">verified_user</span>
+                <span className="font-label-sm text-label-sm uppercase font-semibold tracking-wider">End-to-End Cryptographically Logged</span>
+              </div>
+            </div>
+          </form>
+
+          {/* Track Case Footer */}
+          <div className="p-4 rounded-3xl bg-surface-container-low flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-surface-container flex items-center justify-center text-primary">
+                <span className="material-symbols-outlined text-[20px]">track_changes</span>
+              </div>
+              <div>
+                <p className="font-label-md text-label-md font-bold text-on-surface">Track My Case File</p>
+                <p className="font-body-sm text-body-sm text-on-surface-variant">Check status of your earlier incident filings</p>
+              </div>
+            </div>
+            <button type="button" className="px-3.5 py-1.5 rounded-full bg-surface-container-lowest text-primary font-label-md text-label-md font-bold shadow-xs active:scale-95 transition-transform">
+              Track
+            </button>
+          </div>
+        </div>
+      </main>
+
+      {/* Success Modal */}
+      {showSuccess && (
+        <div className="fixed inset-0 z-[60] bg-inverse-surface/60 backdrop-blur-sm flex items-end justify-center p-0 transition-opacity">
+          <div className="w-full max-w-[480px] bg-surface-container-lowest rounded-t-[32px] p-6 pb-10 space-y-4 shadow-2xl animate-fade-up">
+            <div className="w-12 h-1.5 rounded-full bg-surface-container-highest mx-auto mb-2"></div>
+            <div className="w-16 h-16 rounded-3xl bg-secondary-container/40 text-secondary mx-auto flex items-center justify-center shadow-inner">
+              <span className="material-symbols-outlined text-[36px]" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+            </div>
+            <div className="text-center space-y-1">
+              <h3 className="font-headline-md text-headline-md text-on-surface font-extrabold">Report Lodged With NAFDAC</h3>
+              <p className="font-body-md text-body-md text-on-surface-variant">
+                Investigation Dossier <span className="font-bold text-primary">{ticketId}</span> has been queued for field enforcement.
+              </p>
+            </div>
+            <div className="p-4 rounded-2xl bg-surface-container-low space-y-2">
+              <div className="flex justify-between items-center text-body-sm">
+                <span className="text-on-surface-variant">Target Agency</span>
+                <span className="font-bold text-on-surface">NAFDAC IED (Zone II)</span>
+              </div>
+              <div className="flex justify-between items-center text-body-sm">
+                <span className="text-on-surface-variant">Whistleblower Status</span>
+                <span className="font-bold text-secondary">Encrypted & Masked</span>
+              </div>
+              <div className="flex justify-between items-center text-body-sm">
+                <span className="text-on-surface-variant">Priority Response</span>
+                <span className="font-bold text-tertiary">Within 4 Hours</span>
+              </div>
+            </div>
+            <button onClick={closeSuccess} className="w-full h-14 rounded-2xl bg-primary-container text-on-primary font-headline-sm text-headline-sm font-bold flex items-center justify-center shadow-md active:scale-95 transition-transform">
+              Done & Return to Safe Scanner
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+
 function App() {
   const [currentScreen, setCurrentScreen] = useState<AppScreen>('home');
   const [verificationResult, setVerificationResult] = useState<VerificationResult | null>(null);
@@ -1307,8 +1656,17 @@ function App() {
         </header>
       )}
 
-      <main className={`flex-1 flex flex-col relative w-full max-w-[480px] mx-auto px-space-md ${currentScreen === 'home' ? 'pt-16 pb-24 bg-surface' : ''}`}>
-        {currentScreen === 'home' && <HomeHub onNavigate={handleNavigate} onVerify={handleHomeVerify} />}
+
+
+<main className={`flex-1 flex flex-col relative w-full max-w-[480px] mx-auto px-space-md ${currentScreen === 'home' ? 'pt-16 pb-24 bg-surface' : currentScreen === 'report' ? 'bg-surface' : ''}`}>
+
+
+      
+{currentScreen === 'home' && <HomeHub onNavigate={handleNavigate} onVerify={handleHomeVerify} />}
+{currentScreen === 'report' && <ReportScreen onBack={() => handleNavigate('home')} />}
+
+        
+    
         {currentScreen === 'camera' && <CameraCapture onCapture={handleImageCapture} onBack={() => handleNavigate('home')} />}
         {currentScreen === 'manual' && <ManualCheck onSubmit={(n) => runVerification({ nafdacNumber: n }, 'manual')} onBack={() => handleNavigate('home')} />}
         {currentScreen === 'barcode' && <BarcodeEntry onSubmit={(b) => runVerification({ barcode: b }, 'barcode')} onBack={() => handleNavigate('home')} />}
@@ -1316,7 +1674,12 @@ function App() {
         {currentScreen === 'results' && verificationResult && <ResultsDashboard result={verificationResult} onNavigate={handleNavigate} onRescan={() => { setVerificationResult(null); setCurrentScreen('home'); }} />}
       </main>
 
-      {currentScreen === 'home' && <BottomNav activePath="verify" onNavigate={(p) => { if (p === 'verify') handleNavigate('home'); }} />}
+
+
+{currentScreen === 'home' && <BottomNav activePath="verify" onNavigate={(p) => { if (p === 'report') setCurrentScreen('report'); }} />}
+
+
+      
     </div>
   );
 }
