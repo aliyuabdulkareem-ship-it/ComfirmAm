@@ -8,7 +8,7 @@ import {
   Camera, Keyboard, Shield, AlertTriangle, CheckCircle, Info,
   X, RefreshCw, Upload, Zap, ArrowLeft, Scan, FileSearch, Database,
   Phone, ExternalLink, Home, Search, AlertCircle, XCircle,
- Barcode, Globe, BookOpen, History, Megaphone
+  Barcode, Globe, MenuBook, History, Megaphone
 } from 'lucide-react';
 import {
   runMultiSourceVerification,
@@ -833,7 +833,7 @@ const BottomNav: React.FC<{ activePath: string; onNavigate: (path: string) => vo
     { path: 'verify', label: 'Verify', icon: Shield },
     { path: 'history', label: 'History', icon: History },
     { path: 'report', label: 'Report', icon: Megaphone },
-   { path: 'directory', label: 'Directory', icon: BookOpen },
+    { path: 'directory', label: 'Directory', icon: MenuBook },
   ];
   return (
     <nav className="fixed bottom-0 w-full z-50 pb-safe bg-surface/85 backdrop-blur-xl shadow-[0_-4px_20px_rgba(88,53,176,0.06)]">
