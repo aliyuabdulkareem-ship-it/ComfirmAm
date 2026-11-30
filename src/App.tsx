@@ -1,5 +1,280 @@
+/**
+ * ConfirmAm v3.0 - Stitch Design
+ * Multi-Source Counterfeit Product Detection
+ */
+
+import React, { useRef, useState, useCallback, useEffect } from 'react';
+import {
+  Camera, Keyboard, Shield, AlertTriangle, CheckCircle, Info,
+  X, RefreshCw, Upload, Zap, ArrowLeft, Scan, FileSearch, Database,
+  Phone, ExternalLink, Home, Search, AlertCircle, XCircle,
+
+Barcode, Globe, BookOpen, History, Megaphone
+
+} from 'lucide-react';
+import {
+  runMultiSourceVerification,
+  validateNafdacFormat,
+  VerificationResult,
+  VerificationInput,
+  SourceResult,
+  VerificationStatus
+} from './services/verificationEngine';
+import { extractFromImage } from './services/ocrService';
+
+type AppScreen = 'home' | 'camera' | 'processing' | 'results' | 'manual' | 'barcode';
+type ProcessingStage = 'analyzing' | 'extracting' | 'verifying' | 'completing';
+
 // ============================================================================
-// CAMERA CAPTURE (Stitch Design - FIXED with capture button)
+// HOME HUB (Stitch Design)
+// ============================================================================
+
+interface HomeHubProps {
+  onNavigate: (screen: AppScreen) => void;
+  onVerify: (input: VerificationInput) => void;
+}
+
+const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
+  const [manualInput, setManualInput] = useState('');
+  const [showResult, setShowResult] = useState(false);
+  const [resultData, setResultData] = useState<any>(null);
+
+  const presets = [
+    { code: 'A4-0123', name: 'Emzor Paracetamol', tag: 'Pharma', tagColor: 'bg-secondary-container text-on-secondary-container' },
+    { code: '01-2345', name: 'Peak Full Cream Milk', tag: 'FMCG', tagColor: 'bg-primary-fixed text-on-primary-fixed-variant' },
+    { code: 'A2-0789', name: 'Eva Table Water 75cl', tag: 'Beverage', tagColor: 'bg-secondary-container text-on-secondary-container' },
+    { code: '6156000100158', name: 'Indomie Chicken 70g', tag: 'Barcode', tagColor: 'bg-primary-fixed text-on-primary-fixed-variant' },
+  ];
+
+  const handleVerify = () => {
+    const val = manualInput.trim();
+    if (!val) return;
+    const isBarcode = /^\d{8,14}$/.test(val);
+    onVerify(isBarcode ? { barcode: val } : { nafdacNumber: val });
+  };
+
+  const handlePreset = (code: string) => {
+    const isBarcode = /^\d{8,14}$/.test(code);
+    onVerify(isBarcode ? { barcode: code } : { nafdacNumber: code });
+  };
+
+  const handleCamera = () => onNavigate('camera');
+
+  const handleManualKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') handleVerify();
+  };
+
+  return (
+    <div className="flex flex-col w-full gap-space-lg pb-6">
+      {/* Hero Narrative */}
+      <section className="flex flex-col items-center text-center px-1 pt-2">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container/30 text-on-secondary-container mb-space-sm shadow-sm">
+          <span className="w-2 h-2 rounded-full bg-secondary animate-ping"></span>
+          <span className="font-label-sm text-label-sm uppercase tracking-wider font-bold">Nigeria Regulatory Shield</span>
+        </div>
+        <h1 className="font-headline-xl-mobile text-headline-xl-mobile text-on-surface font-extrabold tracking-tight">
+          Check before you buy or swallow.
+        </h1>
+        <p className="font-body-md text-body-md text-on-surface-variant max-w-sm mt-1.5 leading-relaxed">
+          Instant verification cross-referencing NAFDAC Greenbook, Open Food Facts & GS1 Barcode registry.
+        </p>
+
+        {/* Trust Metric Pill */}
+        <div className="mt-space-md w-full bg-surface-container-low rounded-2xl p-space-sm flex items-center justify-between gap-space-xs shadow-sm">
+          <div className="flex items-center gap-2 text-left">
+            <div className="w-8 h-8 rounded-xl bg-primary-fixed flex items-center justify-center text-on-primary-fixed">
+              <CheckCircle className="w-[18px] h-[18px]" />
+            </div>
+            <div className="flex flex-col">
+              <span className="font-label-md text-label-md text-on-surface font-bold">200M+ Citizens Protected</span>
+              <span className="font-label-sm text-label-sm text-on-surface-variant">Validated against counterfeit batches</span>
+            </div>
+          </div>
+          <span className="font-label-sm text-label-sm font-bold text-secondary bg-surface-container-lowest px-2.5 py-1 rounded-full shadow-sm">Live v3.0</span>
+        </div>
+      </section>
+
+      {/* Scanner Visual Card */}
+      <section className="relative bg-surface-container-lowest rounded-3xl p-5 shadow-[0_8px_30px_rgba(88,53,176,0.06)] overflow-hidden">
+        <div className="absolute -top-12 -right-12 w-36 h-36 bg-primary-fixed/40 rounded-full blur-2xl pointer-events-none"></div>
+        <div className="absolute -bottom-10 -left-10 w-28 h-28 bg-secondary-container/30 rounded-full blur-xl pointer-events-none"></div>
+
+        <div className="relative bg-surface-container-low rounded-2xl p-4 flex flex-col items-center">
+          <div className="relative w-full max-w-[220px] bg-surface-container-lowest rounded-xl p-3.5 shadow-sm flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-primary"></span>
+                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-bold">NAFDAC Reg.</span>
+              </div>
+              <span className="material-symbols-outlined text-[16px] text-secondary">qr_code_scanner</span>
+            </div>
+            <div className="h-1.5 w-3/4 bg-surface-container rounded-full"></div>
+            <div className="h-1.5 w-1/2 bg-surface-container rounded-full"></div>
+            <div className="pt-1 flex items-end justify-between h-7 opacity-80">
+              <div className="w-1 h-full bg-on-surface rounded-xs"></div>
+              <div className="w-0.5 h-5 bg-on-surface"></div>
+              <div className="w-1.5 h-full bg-on-surface"></div>
+              <div className="w-0.5 h-4 bg-on-surface"></div>
+              <div className="w-2 h-full bg-on-surface"></div>
+              <div className="w-0.5 h-6 bg-on-surface"></div>
+              <div className="w-1 h-full bg-on-surface"></div>
+              <div className="w-1.5 h-5 bg-on-surface"></div>
+              <div className="w-0.5 h-full bg-on-surface"></div>
+              <div className="w-1 h-4 bg-on-surface"></div>
+              <div className="w-2 h-full bg-on-surface"></div>
+            </div>
+            <div className="absolute left-0 right-0 h-0.5 bg-gradient-to-r from-transparent via-primary to-transparent shadow-[0_0_12px_#5835b0] animate-laser pointer-events-none"></div>
+          </div>
+          <div className="flex items-center gap-1.5 mt-3 text-on-surface-variant font-label-sm text-label-sm tracking-widest uppercase">
+            <span className="w-1.5 h-1.5 rounded-full bg-primary animate-ping"></span>
+            <span>Awaiting Package or Code</span>
+          </div>
+        </div>
+
+        {/* Mode Selector */}
+        <div className="mt-4 flex flex-col gap-2.5">
+          <button
+            onClick={handleCamera}
+            className="w-full flex items-center justify-between p-3.5 bg-primary rounded-2xl text-on-primary shadow-[0_4px_16px_rgba(88,53,176,0.28)] active:scale-[0.98] transition-all"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-on-primary/15 flex items-center justify-center">
+                <Camera className="w-[22px] h-[22px]" />
+              </div>
+              <div className="flex flex-col text-left">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-label-lg text-label-lg font-bold text-on-primary">Live OCR & Barcode</span>
+                  <span className="px-1.5 py-0.2 rounded-md bg-secondary-container text-on-secondary-container font-label-sm text-label-sm">Instant</span>
+                </div>
+                <span className="font-body-sm text-body-sm text-on-primary/80">Point at carton, blister pack or bottle</span>
+              </div>
+            </div>
+            <span className="material-symbols-outlined text-[20px] text-on-primary">arrow_forward</span>
+          </button>
+
+          <div className="bg-surface-container-low rounded-2xl p-3 flex flex-col gap-2">
+            <label className="font-label-md text-label-md text-on-surface-variant font-semibold flex items-center justify-between">
+              <span>Manual Reg. or Barcode Number</span>
+              <span className="text-primary font-bold">Fast Lookup</span>
+            </label>
+            <div className="relative flex items-center">
+              <span className="material-symbols-outlined absolute left-3 text-[20px] text-outline">search</span>
+              <input
+                value={manualInput}
+                onChange={(e) => setManualInput(e.target.value)}
+                onKeyDown={handleManualKey}
+                placeholder="e.g. A4-0123 or 6156000100158"
+                className="w-full bg-surface-container-lowest text-on-surface placeholder:text-outline py-2.5 pl-10 pr-24 rounded-xl font-body-md text-body-md focus:outline-none focus:ring-2 focus:ring-primary shadow-sm"
+              />
+              <button
+                onClick={handleVerify}
+                disabled={!manualInput.trim()}
+                className="absolute right-1.5 px-3 py-1.5 bg-primary-container text-on-primary rounded-lg font-label-md text-label-md font-bold shadow-sm active:scale-95 transition-transform disabled:opacity-50"
+              >
+                Verify
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Quick Test Presets */}
+      <section className="flex flex-col gap-2">
+        <div className="flex items-center justify-between px-1">
+          <span className="font-label-lg text-label-lg text-on-surface font-bold">Try Sample Nigerian Products</span>
+          <span className="font-label-sm text-label-sm text-on-surface-variant">Tap to test</span>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {presets.map((p) => (
+            <button
+              key={p.code}
+              onClick={() => handlePreset(p.code)}
+              className="bg-surface-container-lowest p-3 rounded-2xl text-left flex flex-col gap-1 shadow-sm active:scale-[0.98] transition-transform"
+            >
+              <div className="flex items-center justify-between">
+                <span className={`px-1.5 py-0.5 rounded-full font-label-sm text-label-sm font-bold ${p.tagColor}`}>{p.tag}</span>
+                <span className="material-symbols-outlined text-[16px] text-secondary">check_circle</span>
+              </div>
+              <span className="font-label-md text-label-md text-on-surface font-bold truncate">{p.name}</span>
+              <span className="font-body-sm text-body-sm text-on-surface-variant">Reg: {p.code}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Verified Data Sources */}
+      <section className="bg-surface-container-lowest rounded-3xl p-5 shadow-sm flex flex-col gap-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-[20px] text-primary">cloud_done</span>
+            <span className="font-headline-sm text-headline-sm text-on-surface font-bold">3 Verified Registries</span>
+          </div>
+          <span className="font-label-sm text-label-sm text-secondary font-bold px-2 py-0.5 rounded-full bg-secondary-container">Synced</span>
+        </div>
+        <div className="flex flex-col gap-2 mt-1">
+          <div className="flex items-center justify-between p-2.5 rounded-xl bg-surface-container-low">
+            <div className="flex items-center gap-2.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-secondary"></span>
+              <div className="flex flex-col">
+                <span className="font-label-md text-label-md font-bold text-on-surface">NAFDAC Greenbook Nigeria</span>
+                <span className="font-label-sm text-label-sm text-on-surface-variant">8,949 registered medical formulations</span>
+              </div>
+            </div>
+            <span className="material-symbols-outlined text-[18px] text-secondary">verified_user</span>
+          </div>
+          <div className="flex items-center justify-between p-2.5 rounded-xl bg-surface-container-low">
+            <div className="flex items-center gap-2.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-secondary"></span>
+              <div className="flex flex-col">
+                <span className="font-label-md text-label-md font-bold text-on-surface">Open Food Facts Africa</span>
+                <span className="font-label-sm text-label-sm text-on-surface-variant">4M+ packaged consumer goods</span>
+              </div>
+            </div>
+            <span className="material-symbols-outlined text-[18px] text-secondary">database</span>
+          </div>
+          <div className="flex items-center justify-between p-2.5 rounded-xl bg-surface-container-low">
+            <div className="flex items-center gap-2.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-secondary"></span>
+              <div className="flex flex-col">
+                <span className="font-label-md text-label-md font-bold text-on-surface">GS1 Barcode Global Ledger</span>
+                <span className="font-label-sm text-label-sm text-on-surface-variant">GTIN, EAN-13 & UPC verified</span>
+              </div>
+            </div>
+            <span className="material-symbols-outlined text-[18px] text-secondary">barcode</span>
+          </div>
+        </div>
+      </section>
+
+      {/* Emergency Report & Hotline */}
+      <section className="bg-gradient-to-br from-tertiary-container/10 via-surface-container-lowest to-surface-container-lowest rounded-3xl p-5 shadow-sm flex flex-col gap-3">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-tertiary-fixed text-on-tertiary-fixed flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-[22px] h-[22px]" />
+          </div>
+          <div className="flex flex-col">
+            <span className="font-headline-sm text-headline-sm text-tertiary font-bold">Suspicious or Expired?</span>
+            <span className="font-body-sm text-body-sm text-on-surface-variant mt-0.5 leading-snug">Report fake batches directly to the National Pharmacovigilance Centre anonymously.</span>
+          </div>
+        </div>
+        <a
+          href="tel:08006233221"
+          className="w-full flex items-center justify-between p-3 rounded-2xl bg-tertiary-fixed text-on-tertiary-fixed font-label-lg text-label-lg font-bold shadow-sm active:scale-[0.98] transition-transform"
+        >
+          <div className="flex items-center gap-2">
+            <Phone className="w-[20px] h-[20px]" />
+            <span>NAFDAC Hotline: 0800-NAFDAC-1</span>
+          </div>
+          <span className="font-label-sm text-label-sm uppercase px-2 py-0.5 rounded-full bg-on-tertiary-fixed text-on-tertiary font-extrabold">Toll Free</span>
+        </a>
+      </section>
+    </div>
+  );
+};
+
+
+
+// ============================================================================
+// CAMERA CAPTURE (Stitch Design - Active Scanner)
 // ============================================================================
 
 const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack: () => void }> = ({ onCapture, onBack }) => {
@@ -14,6 +289,7 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
   const [cameraReady, setCameraReady] = useState(false);
   const [scanMode, setScanMode] = useState<'nafdac' | 'barcode'>('nafdac');
   const [torchOn, setTorchOn] = useState(false);
+  const [detectedCode, setDetectedCode] = useState('');
 
   useEffect(() => {
     let isMounted = true;
@@ -97,6 +373,7 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
 
   const switchMode = (mode: 'nafdac' | 'barcode') => {
     setScanMode(mode);
+    setDetectedCode('');
   };
 
   return (
@@ -195,23 +472,6 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
             </div>
           </div>
 
-          {/* Bottom Controls - CAPTURE BUTTON RESTORED */}
-          <div className="bg-surface-container-low rounded-2xl p-4 flex items-center justify-center gap-6">
-            <button onClick={() => fileInputRef.current?.click()} className="w-14 h-14 bg-surface-container flex items-center justify-center rounded-full transition-colors active:scale-95" aria-label="Upload photo">
-              <span className="material-symbols-outlined text-on-surface-variant text-[24px]">photo_library</span>
-            </button>
-
-            <button onClick={capturePhoto} className="w-20 h-20 bg-primary rounded-full flex items-center justify-center shadow-[0_4px_16px_rgba(88,53,176,0.35)] transition-all active:scale-95" aria-label="Take photo">
-              <div className="w-16 h-16 bg-on-primary rounded-full flex items-center justify-center">
-                <Camera className="w-8 h-8 text-primary" />
-              </div>
-            </button>
-
-            <button onClick={onBack} className="w-14 h-14 bg-surface-container flex items-center justify-center rounded-full transition-colors active:scale-95" aria-label="Cancel">
-              <span className="material-symbols-outlined text-on-surface-variant text-[24px]">close</span>
-            </button>
-          </div>
-
           {/* Detection Result Card */}
           <div className="w-full bg-surface-container-lowest rounded-3xl p-5 shadow-[0px_8px_24px_-4px_rgba(88,53,176,0.06),0px_2px_6px_-1px_rgba(15,23,42,0.03)] space-y-4">
             <div className="flex items-center justify-between p-3 rounded-2xl bg-surface-container-low">
@@ -222,7 +482,7 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
                 <div className="flex flex-col min-w-0">
                   <span className="font-label-sm text-on-surface-variant uppercase tracking-wider">Detected String</span>
                   <span className="font-headline-sm text-headline-sm text-primary truncate tracking-tight">
-                    {scanMode === 'nafdac' ? 'NAFDAC REG: A4-0123' : 'EAN: 6151100021482'}
+                    {detectedCode || (scanMode === 'nafdac' ? 'NAFDAC REG: A4-0123' : 'EAN: 6151100021482')}
                   </span>
                 </div>
               </div>
@@ -233,9 +493,9 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
             </div>
 
             <div className="space-y-2.5 pt-1">
-              <button onClick={() => capturedImage && onCapture(capturedImage)} disabled={!capturedImage} className="w-full h-13 py-3.5 px-6 rounded-2xl bg-primary text-on-primary font-label-lg shadow-[0px_4px_14px_rgba(88,53,176,0.35)] flex items-center justify-center gap-2 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+              <button onClick={() => capturedImage && onCapture(capturedImage)} className="w-full h-13 py-3.5 px-6 rounded-2xl bg-primary hover:bg-primary-container text-on-primary font-label-lg shadow-[0px_4px_14px_rgba(88,53,176,0.35)] flex items-center justify-center gap-2 active:scale-[0.98] transition-all">
                 <span className="material-symbols-outlined text-[20px]" style={{ fontVariationSettings: "'FILL' 1" }}>security</span>
-                <span>{capturedImage ? 'Verify Instantly' : 'Take a photo first'}</span>
+                <span>Verify Instantly</span>
               </button>
               <button onClick={() => fileInputRef.current?.click()} className="w-full h-12 py-3 px-4 rounded-2xl bg-surface-container-lowest hover:bg-surface-container-low text-on-surface font-label-md shadow-sm flex items-center justify-between active:scale-[0.98] transition-all">
                 <div className="flex items-center gap-3">
@@ -277,3 +537,771 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
     </div>
   );
 };
+
+
+
+
+// ============================================================================
+// BARCODE ENTRY
+// ============================================================================
+
+const BarcodeEntry: React.FC<{ onSubmit: (barcode: string) => void; onBack: () => void }> = ({ onSubmit, onBack }) => {
+  const [barcode, setBarcode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = barcode.replace(/[\s-]/g, '');
+    if (!clean) { setError('Please enter a barcode number'); return; }
+    if (clean.length < 8 || clean.length > 14) { setError('Barcode should be 8-14 digits'); return; }
+    if (!/^\d+$/.test(clean)) { setError('Barcode should contain only numbers'); return; }
+    onSubmit(clean);
+  };
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-purple-50 to-white">
+      <div className="md:max-w-2xl md:mx-auto md:py-8">
+        <div className="md:bg-white md:rounded-3xl md:shadow-xl md:overflow-hidden">
+          <header className="bg-gradient-to-br from-purple-700 to-purple-800 text-white px-5 py-4 pb-6 md:rounded-t-3xl">
+            <div className="flex items-center gap-3 mb-4">
+              <button onClick={onBack} className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center active:bg-white/30">
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <h1 className="text-lg font-bold">Barcode Verification</h1>
+            </div>
+            <p className="text-purple-100 text-sm">Enter the barcode number found on the product packaging.</p>
+          </header>
+          <main className="px-5 -mt-3 pb-8">
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="bg-white rounded-2xl shadow-md border border-gray-100 p-5">
+                <label className="block text-sm font-semibold text-gray-800 mb-2">Barcode Number *</label>
+                <input type="text" value={barcode} onChange={(e) => { setBarcode(e.target.value.replace(/\D/g, '')); setError(null); }} placeholder="e.g., 6156000100158" maxLength={14} className={`w-full px-4 py-3.5 text-lg font-mono border-2 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 ${error ? 'border-red-300 bg-red-50' : 'border-gray-200 bg-gray-50'}`} autoComplete="off" inputMode="numeric" />
+                {error && <div className="flex items-center gap-2 mt-2 text-red-600"><AlertCircle className="w-4 h-4" /><span className="text-xs">{error}</span></div>}
+                <p className="text-xs text-gray-500 mt-2">Usually 13 digits (EAN) or 12 digits (UPC) found near the barcode stripes</p>
+              </div>
+              <button type="submit" disabled={!barcode} className={`w-full py-4 rounded-xl font-bold text-lg flex items-center justify-center gap-2 transition-all ${barcode ? 'bg-purple-600 text-white shadow-lg shadow-purple-600/20 hover:bg-purple-500 active:scale-[0.98]' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}`}>
+                <Search className="w-5 h-5" />Verify Barcode
+              </button>
+            </form>
+            <div className="bg-purple-50 border border-purple-100 rounded-2xl p-4 mt-6 mb-4">
+              <p className="text-xs text-purple-800 font-medium mb-2">Example Barcodes (tap to try):</p>
+              <div className="flex flex-wrap gap-2">
+                {['6156000100158', '5449000000996', '7613034262288'].map(code => (
+                  <button key={code} type="button" onClick={() => setBarcode(code)} className="px-3 py-1.5 bg-white border border-purple-200 rounded-lg text-xs font-mono text-purple-700 hover:bg-purple-50">{code}</button>
+                ))}
+              </div>
+            </div>
+          </main>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ============================================================================
+// MANUAL NAFDAC ENTRY
+// ============================================================================
+
+const ManualCheck: React.FC<{ onSubmit: (nafdacNumber: string) => void; onBack: () => void }> = ({ onSubmit, onBack }) => {
+  const [nafdacNumber, setNafdacNumber] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const handleNafdacChange = (value: string) => {
+    const cleaned = value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    if (cleaned.length > 2 && !cleaned.includes('-') && cleaned.length <= 10) {
+      setNafdacNumber(`${cleaned.slice(0, 2)}-${cleaned.slice(2)}`);
+    } else { setNafdacNumber(cleaned); }
+    setError(null);
+  };
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nafdacNumber.trim()) { setError('Please enter a NAFDAC number'); return; }
+    const validation = validateNafdacFormat(nafdacNumber);
+    if (!validation.valid) { setError('Invalid format. Use: A4-0123 or 04-1234'); return; }
+    onSubmit(nafdacNumber.trim());
+  };
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-blue-50 to-white">
+      <div className="md:max-w-2xl md:mx-auto md:py-8">
+        <div className="md:bg-white md:rounded-3xl md:shadow-xl md:overflow-hidden">
+          <header className="bg-gradient-to-br from-blue-700 to-blue-800 text-white px-5 py-4 pb-6 md:rounded-t-3xl">
+            <div className="flex items-center gap-3 mb-4">
+              <button onClick={onBack} className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center active:bg-white/30">
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <h1 className="text-lg font-bold">NAFDAC Verification</h1>
+            </div>
+            <p className="text-blue-100 text-sm">Enter the NAFDAC registration number from product packaging.</p>
+          </header>
+          <main className="px-5 -mt-3 pb-8">
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="bg-white rounded-2xl shadow-md border border-gray-100 p-5">
+                <label className="block text-sm font-semibold text-gray-800 mb-2">NAFDAC Registration Number *</label>
+                <input type="text" value={nafdacNumber} onChange={(e) => handleNafdacChange(e.target.value)} placeholder="e.g., A4-0123" maxLength={10} className={`w-full px-4 py-3.5 text-lg font-mono border-2 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 ${error ? 'border-red-300 bg-red-50' : 'border-gray-200 bg-gray-50'}`} autoComplete="off" />
+                {error && <div className="flex items-center gap-2 mt-2 text-red-600"><AlertCircle className="w-4 h-4" /><span className="text-xs">{error}</span></div>}
+                <p className="text-xs text-gray-500 mt-2">Format: XX-XXXX (e.g., A4-0123, 04-1234, B4-5678)</p>
+              </div>
+              <button type="submit" disabled={!nafdacNumber} className={`w-full py-4 rounded-xl font-bold text-lg flex items-center justify-center gap-2 transition-all ${nafdacNumber ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20 hover:bg-blue-500 active:scale-[0.98]' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}`}>
+                <Search className="w-5 h-5" />Verify Product
+              </button>
+            </form>
+            <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4 mt-6 mb-4">
+              <p className="text-xs text-blue-800 font-medium mb-2">Example NAFDAC Numbers (tap to try):</p>
+              <div className="flex flex-wrap gap-2">
+                {['A4-0123', '04-0123', '01-2345', 'A2-0789', '08-7712'].map(num => (
+                  <button key={num} type="button" onClick={() => handleNafdacChange(num)} className="px-3 py-1.5 bg-white border border-blue-200 rounded-lg text-sm font-mono text-blue-700 hover:bg-blue-50">{num}</button>
+                ))}
+              </div>
+            </div>
+          </main>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ============================================================================
+// PROCESSING SCREEN
+// ============================================================================
+
+const ProcessingScreen: React.FC<{ stage: ProcessingStage; currentSource?: string }> = ({ stage, currentSource }) => {
+  const STAGES = [
+    { id: 'analyzing', label: 'Analyzing Input', icon: Scan },
+    { id: 'extracting', label: 'Checking Sources', icon: FileSearch },
+    { id: 'verifying', label: 'Verifying Product', icon: Database },
+    { id: 'completing', label: 'Generating Results', icon: CheckCircle },
+  ];
+  const currentIndex = STAGES.findIndex(s => s.id === stage);
+  const CurrentIcon = STAGES[currentIndex]?.icon || Scan;
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-gray-900 to-gray-800 flex flex-col items-center justify-center px-6">
+      <div className="relative mb-8">
+        <div className="w-32 h-32 rounded-full border-4 border-emerald-500/20 flex items-center justify-center">
+          <div className="absolute inset-0 w-32 h-32 rounded-full border-4 border-transparent border-t-emerald-500 animate-spin" />
+          <div className="w-24 h-24 bg-gray-800 rounded-full flex items-center justify-center border border-gray-700">
+            <CurrentIcon className="w-10 h-10 text-emerald-400" />
+          </div>
+        </div>
+      </div>
+      <h2 className="text-white text-xl font-bold mb-2">{STAGES[currentIndex]?.label}</h2>
+      {currentSource && <p className="text-emerald-400 text-sm mb-2">Checking: {currentSource}</p>}
+      <p className="text-gray-400 text-sm text-center mb-8 max-w-xs">Verifying across multiple databases...</p>
+      <div className="w-full max-w-xs space-y-3">
+        {STAGES.map((stageItem, index) => {
+          const StageIcon = stageItem.icon;
+          const isActive = index === currentIndex;
+          const isComplete = index < currentIndex;
+          return (
+            <div key={stageItem.id} className={`flex items-center gap-3 p-3 rounded-xl transition-all ${isActive ? 'bg-emerald-500/10 border border-emerald-500/30' : isComplete ? 'bg-gray-800/50 border border-gray-700/50' : 'bg-transparent border border-transparent'}`}>
+              <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${isActive ? 'bg-emerald-500/20' : isComplete ? 'bg-emerald-600' : 'bg-gray-700'}`}>
+                {isComplete ? <CheckCircle className="w-4 h-4 text-white" /> : <StageIcon className={`w-4 h-4 ${isActive ? 'text-emerald-400' : 'text-gray-500'}`} />}
+              </div>
+              <p className={`text-sm font-medium flex-1 ${isActive ? 'text-emerald-300' : isComplete ? 'text-gray-400' : 'text-gray-600'}`}>{stageItem.label}</p>
+              {isActive && <div className="flex gap-1"><div className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} /><div className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} /><div className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} /></div>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+
+// ============================================================================
+// RESULTS DASHBOARD (Stitch Design)
+// ============================================================================
+
+const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (screen: AppScreen) => void; onRescan: () => void }> = ({ result, onNavigate, onRescan }) => {
+  // Status configuration
+  const isSafe = result.overallStatus === 'safe';
+  const isWarning = result.overallStatus === 'warning';
+  const isCounterfeit = result.overallStatus === 'counterfeit';
+
+  const statusConfig = {
+    safe: {
+      gradient: 'from-secondary-container/20 to-surface-container-lowest',
+      iconBg: 'bg-secondary-container/30',
+      iconColor: 'text-secondary',
+      icon: 'verified',
+      pillBg: 'bg-secondary-container/40',
+      pillText: 'text-on-secondary-container',
+      pillLabel: 'CONFIRMAM VERIFIED',
+      headline: 'Authentic Product',
+      subtitle: `${result.details.sourcesFound} of ${result.details.sourcesChecked} trusted sources confirmed this product.`,
+      confidenceBg: 'bg-secondary',
+      confidenceText: 'text-on-secondary',
+      confidenceLabel: `${Math.round(result.overallConfidence)}% Valid`,
+    },
+    warning: {
+      gradient: 'from-amber-50 to-surface-container-lowest',
+      iconBg: 'bg-amber-100/50',
+      iconColor: 'text-amber-700',
+      icon: 'warning',
+      pillBg: 'bg-amber-100',
+      pillText: 'text-amber-800',
+      pillLabel: 'LIMITED DATA',
+      headline: 'Verification Incomplete',
+      subtitle: 'Some sources returned no match. Exercise caution before use.',
+      confidenceBg: 'bg-amber-500',
+      confidenceText: 'text-white',
+      confidenceLabel: `${Math.round(result.overallConfidence)}% Uncertain`,
+    },
+    counterfeit: {
+      gradient: 'from-tertiary-fixed/30 to-surface-container-lowest',
+      iconBg: 'bg-tertiary-fixed/50',
+      iconColor: 'text-tertiary',
+      icon: 'block',
+      pillBg: 'bg-tertiary-fixed',
+      pillText: 'text-on-tertiary-fixed-variant',
+      pillLabel: 'COUNTERFEIT ALERT',
+      headline: 'Likely Counterfeit Product',
+      subtitle: 'This product was NOT found in official registries. Do not use.',
+      confidenceBg: 'bg-tertiary',
+      confidenceText: 'text-on-tertiary',
+      confidenceLabel: `${Math.round(result.overallConfidence)}% Risk`,
+    },
+    pending: {
+      gradient: 'from-surface-container to-surface-container-lowest',
+      iconBg: 'bg-surface-container-high',
+      iconColor: 'text-on-surface-variant',
+      icon: 'hourglass_empty',
+      pillBg: 'bg-surface-container',
+      pillText: 'text-on-surface-variant',
+      pillLabel: 'PENDING',
+      headline: 'Verification Incomplete',
+      subtitle: 'Unable to reach verification sources. Please try again.',
+      confidenceBg: 'bg-outline',
+      confidenceText: 'text-on-surface',
+      confidenceLabel: `${Math.round(result.overallConfidence)}%`,
+    },
+  };
+
+  const config = statusConfig[result.overallStatus] || statusConfig.pending;
+
+  // WhatsApp share handler
+  const shareOnWhatsApp = () => {
+    const text = `ConfirmAm Verification Result%0A%0AProduct: ${result.productName || 'Unknown'}%0AStatus: ${config.headline}%0AConfidence: ${config.confidenceLabel}%0A%0AVerified via confirmam.vercel.app`;
+    window.open(`https://wa.me/?text=${text}`, '_blank');
+  };
+
+  // Physical security checklist items (generic, useful for most products)
+  const securityChecks = [
+    {
+      icon: 'verified_user',
+      title: 'Holographic Security Seal',
+      description: 'Genuine products have iridescent seals that shift colors under direct light. Counterfeits often have flat, printed stickers.',
+    },
+    {
+      icon: 'qr_code_scanner',
+      title: 'Scratch-and-Verify PIN',
+      description: 'Many Nigerian products have a scratch panel with a unique code. Send via SMS to the number on the pack for instant confirmation.',
+    },
+    {
+      icon: 'calendar_today',
+      title: 'Batch & Expiry Stamp',
+      description: 'Look for dot-matrix ink stamps (not printed labels) showing Batch No. and Expiry Date. Counterfeits often have smudged or missing stamps.',
+    },
+  ];
+
+  return (
+    <div className={`min-h-screen bg-gradient-to-b ${config.gradient}`}>
+      <div className="md:max-w-2xl md:mx-auto md:py-8">
+        <div className="md:bg-white md:rounded-3xl md:shadow-xl md:overflow-hidden">
+          {/* Header with Back Button */}
+          <div className="bg-surface/80 backdrop-blur-xl px-5 pt-5 pb-4 md:rounded-t-3xl">
+            <div className="flex items-center justify-between mb-4">
+              <button onClick={() => onNavigate('home')} className="w-11 h-11 -ml-2 rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-colors active:scale-95">
+                <ArrowLeft className="w-6 h-6" />
+              </button>
+              <h1 className="font-headline-sm text-headline-sm text-on-surface truncate">Verification Result</h1>
+              <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-on-primary text-[18px]">person</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="px-5 pb-8 space-y-4">
+            {/* Verification Hero Card */}
+            <div className="relative w-full rounded-3xl bg-surface-container-lowest p-space-lg shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06),0_2px_6px_-1px_rgba(15,23,42,0.03)] flex flex-col items-center text-center overflow-hidden">
+              {/* Ambient Glow */}
+              <div className={`absolute -top-12 -right-12 w-36 h-36 rounded-full ${isSafe ? 'bg-secondary-container/20' : isCounterfeit ? 'bg-tertiary-fixed/20' : 'bg-amber-100/20'} blur-2xl pointer-events-none`}></div>
+              <div className={`absolute -bottom-10 -left-10 w-32 h-32 rounded-full ${isSafe ? 'bg-primary-fixed/20' : isCounterfeit ? 'bg-tertiary-container/10' : 'bg-primary-fixed/10'} blur-xl pointer-events-none`}></div>
+
+              {/* Animated Status Badge */}
+              <div className="relative mb-3 flex items-center justify-center">
+                <div className={`w-16 h-16 rounded-full ${config.iconBg} flex items-center justify-center ${isSafe ? 'animate-pulse' : ''}`}>
+                  <div className={`w-12 h-12 rounded-full ${isSafe ? 'bg-secondary' : isCounterfeit ? 'bg-tertiary' : 'bg-amber-500'} flex items-center justify-center text-on-secondary shadow-md`}>
+                    <span className="material-symbols-outlined text-[28px]" style={{ fontVariationSettings: "'FILL' 1" }}>{config.icon}</span>
+                  </div>
+                </div>
+                {isSafe && (
+                  <div className="absolute -bottom-1 -right-1 bg-surface-container-lowest rounded-full p-0.5 shadow-sm">
+                    <span className="material-symbols-outlined text-secondary text-[16px] block">check_circle</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Official Verdict Pill */}
+              <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full ${config.pillBg} ${config.pillText} mb-2`}>
+                {isSafe && <span className="w-2 h-2 rounded-full bg-secondary animate-ping"></span>}
+                <span className="font-label-sm text-label-sm uppercase tracking-wider font-bold">{config.pillLabel}</span>
+              </div>
+
+              <h2 className="font-headline-lg text-headline-lg text-on-surface mb-1">{config.headline}</h2>
+              <p className="font-body-md text-body-md text-on-surface-variant max-w-[280px]">{config.subtitle}</p>
+
+              {/* Confidence Score Bar */}
+              <div className="w-full mt-4 bg-surface-container-low rounded-2xl p-3 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-secondary text-[20px]">shield_with_heart</span>
+                  <span className="font-label-md text-label-md text-on-surface">Confidence Score</span>
+                </div>
+                <span className={`px-2.5 py-0.5 rounded-full ${config.confidenceBg} ${config.confidenceText} font-label-md text-label-md font-bold`}>
+                  {config.confidenceLabel}
+                </span>
+              </div>
+            </div>
+
+            {/* Product Detail Card */}
+            {(result.productName || result.manufacturer || result.nafdacNumber) && (
+              <div className="w-full rounded-3xl bg-surface-container-lowest p-space-lg shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06),0_2px_6px_-1px_rgba(15,23,42,0.03)]">
+                <div className="flex items-start gap-3 mb-4">
+                  <div className="w-14 h-14 rounded-2xl bg-surface-container-low flex items-center justify-center shrink-0 overflow-hidden">
+                    <span className="material-symbols-outlined text-primary text-[32px]">medication</span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    {result.category && (
+                      <div className="inline-block px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-sm text-label-sm uppercase mb-1">
+                        {result.category}
+                      </div>
+                    )}
+                    <h3 className="font-headline-sm text-headline-sm text-on-surface leading-tight truncate">
+                      {result.productName || 'Unknown Product'}
+                    </h3>
+                    <p className="font-body-sm text-body-sm text-on-surface-variant line-clamp-1">
+                      {result.manufacturer || 'Manufacturer unknown'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Metadata Matrix */}
+                <div className="space-y-2.5 pt-2">
+                  {result.nafdacNumber && (
+                    <div className="flex items-center justify-between py-1.5 px-3 rounded-xl bg-surface-container-low">
+                      <span className="font-label-md text-label-md text-on-surface-variant">NAFDAC Reg. No</span>
+                      <span className="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1">
+                        {result.nafdacNumber}
+                        <span className="material-symbols-outlined text-secondary text-[16px]">verified</span>
+                      </span>
+                    </div>
+                  )}
+                  {result.manufacturer && (
+                    <div className="flex items-center justify-between py-1.5 px-3 rounded-xl bg-surface-container-low">
+                      <span className="font-label-md text-label-md text-on-surface-variant">Manufacturer</span>
+                      <span className="font-label-md text-label-md text-on-surface text-right truncate max-w-[200px]">{result.manufacturer}</span>
+                    </div>
+                  )}
+                  {result.barcode && (
+                    <div className="flex items-center justify-between py-1.5 px-3 rounded-xl bg-surface-container-low">
+                      <span className="font-label-md text-label-md text-on-surface-variant">Registered Barcode</span>
+                      <span className="font-label-md text-label-md text-on-surface font-mono">{result.barcode}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Scanned OCR Details (if camera was used) */}
+            {(result.batchNumber || result.expiryDate || result.ocrManufacturer) && (
+              <div className="bg-primary-fixed/30 border border-primary-fixed rounded-2xl p-4">
+                <h3 className="text-base font-bold text-primary mb-3 flex items-center gap-2">
+                  <Camera className="w-4 h-4" />
+                  Scanned Product Details
+                </h3>
+                <div className="space-y-2">
+                  {result.batchNumber && (
+                    <div className="flex items-start gap-2">
+                      <span className="text-xs font-semibold text-primary w-24 flex-shrink-0">Batch/Lot:</span>
+                      <span className="text-sm font-mono text-on-surface bg-surface-container-lowest px-2 py-0.5 rounded border border-primary-fixed">{result.batchNumber}</span>
+                    </div>
+                  )}
+                  {result.expiryDate && (
+                    <div className="flex items-start gap-2">
+                      <span className="text-xs font-semibold text-primary w-24 flex-shrink-0">Expiry Date:</span>
+                      <span className="text-sm font-medium text-on-surface">{result.expiryDate}</span>
+                    </div>
+                  )}
+                  {result.ocrManufacturer && (
+                    <div className="flex items-start gap-2">
+                      <span className="text-xs font-semibold text-primary w-24 flex-shrink-0">Manufacturer:</span>
+                      <span className="text-sm text-on-surface">{result.ocrManufacturer}</span>
+                    </div>
+                  )}
+                </div>
+                <p className="text-[10px] text-primary/70 mt-3 italic">* Verify these details match the physical product packaging exactly.</p>
+              </div>
+            )}
+
+            {/* Multi-Source Cross-Reference Section */}
+            <div className="w-full">
+              <div className="flex items-center justify-between mb-2 px-1">
+                <span className="font-label-lg text-label-lg text-on-surface font-bold tracking-tight">Verified Data Sources</span>
+                <span className="font-label-sm text-label-sm text-secondary flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+                  {result.details.sourcesFound} of {result.details.sourcesChecked} Matched
+                </span>
+              </div>
+              <div className="space-y-2.5">
+                {result.sources.map((source) => (
+                  <SourceCard key={source.id} source={source} />
+                ))}
+              </div>
+            </div>
+
+            {/* Physical Security Checklist */}
+            <div className="w-full rounded-3xl bg-surface-container-lowest p-space-lg shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06),0_2px_6px_-1px_rgba(15,23,42,0.03)]">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="font-headline-sm text-headline-sm text-on-surface">Physical Security Check</h3>
+                <span className="font-label-sm text-label-sm uppercase tracking-wide text-primary-container bg-primary-fixed px-2 py-0.5 rounded-full">Inspection</span>
+              </div>
+              <p className="font-body-sm text-body-sm text-on-surface-variant mb-4">
+                Compare your physical pack against these authenticated manufacturer security traits:
+              </p>
+              <div className="space-y-3">
+                {securityChecks.map((item, idx) => (
+                  <div key={idx} className="flex items-start gap-3 p-3 rounded-2xl bg-surface-container-low">
+                    <div className="w-7 h-7 rounded-full bg-surface-container-lowest flex items-center justify-center text-secondary shrink-0 mt-0.5 shadow-sm">
+                      <span className="material-symbols-outlined text-[16px]">{item.icon}</span>
+                    </div>
+                    <div>
+                      <div className="font-label-lg text-label-lg text-on-surface font-semibold">{item.title}</div>
+                      <p className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">{item.description}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Action CTAs */}
+            <div className="flex flex-col gap-3 pt-2">
+              {/* Primary: Verify Another */}
+              <button
+                onClick={onRescan}
+                className="w-full h-14 rounded-2xl bg-primary text-on-primary font-label-lg text-label-lg flex items-center justify-center gap-2 shadow-[0_4px_14px_rgba(88,53,176,0.35)] active:scale-[0.98] transition-all"
+              >
+                <span className="material-symbols-outlined text-[20px]">qr_code_scanner</span>
+                <span>Verify Another Item</span>
+              </button>
+
+              {/* Secondary: WhatsApp Share */}
+              <button
+                onClick={shareOnWhatsApp}
+                className="w-full h-14 rounded-2xl bg-surface-container-lowest text-on-surface font-label-lg text-label-lg flex items-center justify-center gap-2 shadow-sm hover:bg-surface-container-low active:scale-[0.98] transition-all"
+              >
+                <span className="material-symbols-outlined text-secondary text-[20px]">share</span>
+                <span>Share Certificate on WhatsApp</span>
+              </button>
+
+              {/* Tertiary: Report Suspicion (only for non-safe results) */}
+              {!isSafe && (
+                <div className="text-center pt-2">
+                  <button
+                    onClick={() => onNavigate('home')}
+                    className="inline-flex items-center gap-1.5 font-label-md text-label-md text-tertiary hover:underline transition-all"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">flag</span>
+                    <span>Suspect tampering or fake packaging? Report to NAFDAC</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Counterfeit-specific: Emergency Report */}
+              {isCounterfeit && (
+                <div className="bg-tertiary-fixed/30 border border-tertiary-fixed rounded-2xl p-4 mt-2">
+                  <h3 className="text-base font-bold text-tertiary mb-3 flex items-center gap-2">
+                    <Phone className="w-4 h-4" />
+                    Report This Product
+                  </h3>
+                  <div className="space-y-2">
+                    <a
+                      href="tel:08006233221"
+                      className="flex items-center gap-2 bg-surface-container-lowest border border-tertiary-fixed rounded-xl p-3 active:bg-tertiary-fixed/20"
+                    >
+                      <Phone className="w-5 h-5 text-tertiary" />
+                      <div>
+                        <p className="text-sm font-bold text-tertiary">Call NAFDAC Hotline</p>
+                        <p className="text-xs text-tertiary/80">0800-NAFDAC-1 (0800-6233-221)</p>
+                      </div>
+                    </a>
+                    <a
+                      href="https://greenbook.nafdac.gov.ng/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-2 bg-surface-container-lowest border border-tertiary-fixed rounded-xl p-3 active:bg-tertiary-fixed/20"
+                    >
+                      <ExternalLink className="w-5 h-5 text-tertiary" />
+                      <div>
+                        <p className="text-sm font-bold text-tertiary">Search NAFDAC Greenbook</p>
+                        <p className="text-xs text-tertiary/80">greenbook.nafdac.gov.ng</p>
+                      </div>
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Timestamp */}
+            <p className="text-center text-xs text-on-surface-variant pb-4">
+              Verified on {result.timestamp.toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+
+// ============================================================================
+// SOURCE CARD
+// ============================================================================
+
+const SourceCard: React.FC<{ source: SourceResult }> = ({ source }) => {
+  const [expanded, setExpanded] = useState(false);
+  const statusConfig = {
+    found: { bg: 'bg-green-50', border: 'border-green-200', badge: 'bg-green-100 text-green-700', label: 'Found' },
+    not_found: { bg: 'bg-gray-50', border: 'border-gray-200', badge: 'bg-gray-100 text-gray-600', label: 'Not Found' },
+    error: { bg: 'bg-red-50', border: 'border-red-200', badge: 'bg-red-100 text-red-700', label: 'Error' },
+    skipped: { bg: 'bg-gray-50', border: 'border-gray-100', badge: 'bg-gray-100 text-gray-400', label: 'Skipped' },
+  };
+  const config = statusConfig[source.status];
+  const p = source.nafdacProduct;
+  const details = source.productDetails;
+  const hasDetails = !!(p || (details && Object.keys(details).length > 0));
+  const nafdacStatusConfig: Record<string, string> = {
+    active: 'bg-green-100 text-green-800 border-green-200',
+    expired: 'bg-red-100 text-red-800 border-red-200',
+    revoked: 'bg-red-100 text-red-800 border-red-200',
+    cancelled: 'bg-red-100 text-red-800 border-red-200',
+    'ongoing renewal': 'bg-amber-100 text-amber-800 border-amber-200',
+  };
+  const statusKey = (p?.status || details?.['Status'] || '').toLowerCase();
+  const statusPill = Object.entries(nafdacStatusConfig).find(([k]) => statusKey.includes(k))?.[1] ?? 'bg-gray-100 text-gray-700 border-gray-200';
+  const DetailRow: React.FC<{ label: string; value?: string | number | null }> = ({ label, value }) => {
+    if (!value || value === 'N/A' || value === 'Unknown') return null;
+    const isMono = label.toLowerCase().includes('nrn') || label.toLowerCase().includes('barcode') || label.toLowerCase().includes('number');
+    return (
+      <div className="flex flex-col sm:flex-row sm:items-start gap-1 py-2 border-b border-gray-100 last:border-0">
+        <span className="text-xs font-semibold text-gray-500 sm:w-40 sm:flex-shrink-0">{label}</span>
+        <span className={`text-sm text-gray-900 flex-1 ${isMono ? 'font-mono' : ''}`}>{value}</span>
+      </div>
+    );
+  };
+  return (
+    <div className={`${config.bg} border ${config.border} rounded-xl overflow-hidden`}>
+      <button type="button" onClick={() => hasDetails && setExpanded(!expanded)} className={`w-full text-left p-3 ${hasDetails ? 'cursor-pointer' : 'cursor-default'}`}>
+        <div className="flex items-center gap-2 mb-1">
+          <span className="text-lg">{source.icon}</span>
+          <span className="text-sm font-semibold text-gray-800 flex-1">{source.name}</span>
+          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${config.badge}`}>{config.label}</span>
+          {hasDetails && <span className={`text-xs transition-transform ${expanded ? 'rotate-180' : ''}`}>▾</span>}
+        </div>
+        <p className="text-xs text-gray-600 ml-7">{source.details}</p>
+        {source.productName && source.status === 'found' && (
+          <div className="ml-7 mt-1 text-xs text-gray-500">
+            <span className="font-medium">Product:</span> {source.productName}
+            {source.manufacturer && <span> • {source.manufacturer}</span>}
+          </div>
+        )}
+      </button>
+      {hasDetails && expanded && (
+        <div className="border-t border-gray-200 bg-white px-4 py-3">
+          <div className="flex items-center justify-between mb-2">
+            <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wide">Product Details</h4>
+            {p && <span className={`text-[10px] px-2 py-0.5 rounded-full border font-semibold ${statusPill}`}>{p.status || 'Unknown'}</span>}
+          </div>
+          {p && (
+            <>
+              <DetailRow label="NAFDAC Reg. No." value={p.nrn} />
+              <DetailRow label="Product Name" value={p.productName} />
+              <DetailRow label="Active Ingredients" value={p.activeIngredients} />
+              {p.ingredientSynonym && <DetailRow label="Synonym" value={p.ingredientSynonym} />}
+              <DetailRow label="Product Category" value={p.category} />
+              <DetailRow label="Dosage Form" value={p.form} />
+              <DetailRow label="Route of Admin." value={p.route} />
+              <DetailRow label="Strength" value={p.strength} />
+              <DetailRow label="Applicant / Manufacturer" value={p.applicant} />
+              <DetailRow label="Approval Date" value={p.approvalDate} />
+              <DetailRow label="Status" value={p.status} />
+            </>
+          )}
+          {details && !p && Object.entries(details).map(([label, value]) => (
+            <DetailRow key={label} label={label} value={value} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ============================================================================
+// BOTTOM NAVIGATION (Stitch)
+// ============================================================================
+
+const BottomNav: React.FC<{ activePath: string; onNavigate: (path: string) => void }> = ({ activePath, onNavigate }) => {
+  const items = [
+    { path: 'verify', label: 'Verify', icon: Shield },
+    { path: 'history', label: 'History', icon: History },
+    { path: 'report', label: 'Report', icon: Megaphone },
+    { path: 'directory', label: 'Directory', icon: BookOpen },
+  ];
+  return (
+    <nav className="fixed bottom-0 w-full z-50 pb-safe bg-surface/85 backdrop-blur-xl shadow-[0_-4px_20px_rgba(88,53,176,0.06)]">
+      <div className="max-w-[480px] mx-auto h-20 px-space-sm flex items-center justify-around">
+        {items.map((item) => {
+          const isActive = item.path === activePath;
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.path}
+              onClick={() => onNavigate(item.path)}
+              className={`flex flex-col items-center justify-center w-16 h-14 rounded-2xl transition-colors ${isActive ? 'text-primary font-semibold' : 'text-on-surface-variant hover:text-on-surface'}`}
+            >
+              <Icon className="w-6 h-6" />
+              <span className="font-label-md text-label-md mt-0.5">{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+};
+
+// ============================================================================
+// MAIN APP
+// ============================================================================
+
+function App() {
+  const [currentScreen, setCurrentScreen] = useState<AppScreen>('home');
+  const [verificationResult, setVerificationResult] = useState<VerificationResult | null>(null);
+  const [processingStage, setProcessingStage] = useState<ProcessingStage>('analyzing');
+  const [currentSource, setCurrentSource] = useState<string>('');
+  const [error, setError] = useState<string | null>(null);
+
+  const handleNavigate = useCallback((screen: AppScreen) => {
+    setCurrentScreen(screen);
+    setError(null);
+    if (screen === 'home') { setVerificationResult(null); setProcessingStage('analyzing'); }
+  }, []);
+
+  const runVerification = useCallback(async (input: VerificationInput, fromScreen: AppScreen = 'home') => {
+    setCurrentScreen('processing');
+    setProcessingStage('analyzing');
+    setError(null);
+    try {
+      setProcessingStage('extracting');
+      setCurrentSource('Initializing...');
+      await new Promise(resolve => setTimeout(resolve, 300));
+      setProcessingStage('verifying');
+      const result = await runMultiSourceVerification(input, (stage, source) => { setCurrentSource(source); });
+      setProcessingStage('completing');
+      await new Promise(resolve => setTimeout(resolve, 400));
+      setVerificationResult(result);
+      setCurrentScreen('results');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Verification failed');
+      setCurrentScreen(fromScreen);
+    }
+  }, []);
+
+  const handleImageCapture = useCallback(async (imageBase64: string) => {
+    setCurrentScreen('processing');
+    setProcessingStage('analyzing');
+    setError(null);
+    try {
+      setProcessingStage('extracting');
+      setCurrentSource('Extracting text from image...');
+      const ocrResult = await extractFromImage(imageBase64);
+      const extractedInput: VerificationInput = {};
+      if (ocrResult.nafdacNumber) extractedInput.nafdacNumber = ocrResult.nafdacNumber;
+      if (ocrResult.barcode) extractedInput.barcode = ocrResult.barcode;
+      if (ocrResult.batchNumber) extractedInput.batchNumber = ocrResult.batchNumber;
+      if (ocrResult.expiryDate) extractedInput.expiryDate = ocrResult.expiryDate;
+      if (ocrResult.manufacturerName) extractedInput.ocrManufacturer = ocrResult.manufacturerName;
+      if (!extractedInput.nafdacNumber && !extractedInput.barcode && !extractedInput.batchNumber) {
+        const errorMsg = ocrResult.error ? `OCR Error: ${ocrResult.error}.` : 'Could not detect NAFDAC number, barcode, or batch number.';
+        setError(`${errorMsg} Please try manual entry.`);
+        setCurrentScreen('home');
+        return;
+      }
+      setProcessingStage('verifying');
+      setCurrentSource('Verifying product...');
+      const result = await runMultiSourceVerification(extractedInput, (stage, source) => { setCurrentSource(source); });
+      setProcessingStage('completing');
+      await new Promise(resolve => setTimeout(resolve, 400));
+      setVerificationResult(result);
+      setCurrentScreen('results');
+    } catch (err) {
+      console.error('[App] Verification error:', err);
+      setError(err instanceof Error ? err.message : 'Verification failed');
+      setCurrentScreen('home');
+    }
+  }, []);
+
+  const handleHomeVerify = useCallback((input: VerificationInput) => {
+    runVerification(input, 'home');
+  }, [runVerification]);
+
+  useEffect(() => {
+    if (error) { const timer = setTimeout(() => setError(null), 5000); return () => clearTimeout(timer); }
+  }, [error]);
+
+  return (
+    <div className="relative min-h-screen w-full bg-surface">
+      {error && (
+        <div className="fixed top-4 left-4 right-4 z-50 max-w-md mx-auto animate-slide-down">
+          <div className="bg-red-600 text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-3">
+            <span className="text-sm flex-1">{error}</span>
+            <button onClick={() => setError(null)} className="text-white/80 hover:text-white text-lg">✕</button>
+          </div>
+        </div>
+      )}
+
+      {/* Header */}
+      {currentScreen === 'home' && (
+        <header className="fixed top-0 w-full z-50 pt-safe bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+          <div className="h-16 px-space-md max-w-[480px] mx-auto flex items-center justify-between">
+            <div className="flex items-center gap-space-sm">
+              <div className="w-10 h-10 rounded-xl bg-primary-container flex items-center justify-center text-on-primary shadow-[0_4px_12px_rgba(88,53,176,0.25)]">
+                <Shield className="w-[22px] h-[22px]" />
+              </div>
+              <div className="flex items-center gap-space-xs">
+                <span className="font-headline-sm text-headline-sm text-primary font-bold tracking-tight">ConfirmAm</span>
+                <span className="px-1.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm uppercase font-bold tracking-wider">NG</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-space-sm">
+              <div className="hidden xs:flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-low text-secondary font-label-md text-label-md">
+                <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse"></span>
+                <span>Live DB</span>
+              </div>
+              <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center">
+                <span className="material-symbols-outlined text-on-primary text-[18px]">person</span>
+              </div>
+            </div>
+          </div>
+        </header>
+      )}
+
+      <main className={`flex-1 flex flex-col relative w-full max-w-[480px] mx-auto px-space-md ${currentScreen === 'home' ? 'pt-16 pb-24 bg-surface' : ''}`}>
+        {currentScreen === 'home' && <HomeHub onNavigate={handleNavigate} onVerify={handleHomeVerify} />}
+        {currentScreen === 'camera' && <CameraCapture onCapture={handleImageCapture} onBack={() => handleNavigate('home')} />}
+        {currentScreen === 'manual' && <ManualCheck onSubmit={(n) => runVerification({ nafdacNumber: n }, 'manual')} onBack={() => handleNavigate('home')} />}
+        {currentScreen === 'barcode' && <BarcodeEntry onSubmit={(b) => runVerification({ barcode: b }, 'barcode')} onBack={() => handleNavigate('home')} />}
+        {currentScreen === 'processing' && <ProcessingScreen stage={processingStage} currentSource={currentSource} />}
+        {currentScreen === 'results' && verificationResult && <ResultsDashboard result={verificationResult} onNavigate={handleNavigate} onRescan={() => { setVerificationResult(null); setCurrentScreen('home'); }} />}
+      </main>
+
+      {currentScreen === 'home' && <BottomNav activePath="verify" onNavigate={(p) => { if (p === 'verify') handleNavigate('home'); }} />}
+    </div>
+  );
+}
+
+export default App;
