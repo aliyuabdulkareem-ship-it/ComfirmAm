@@ -703,137 +703,361 @@ const ProcessingScreen: React.FC<{ stage: ProcessingStage; currentSource?: strin
   );
 };
 
+
 // ============================================================================
-// RESULTS DASHBOARD
+// RESULTS DASHBOARD (Stitch Design)
 // ============================================================================
 
 const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (screen: AppScreen) => void; onRescan: () => void }> = ({ result, onNavigate, onRescan }) => {
-  const STATUS_CONFIG = {
-    safe: { bgGradient: 'from-green-50 to-emerald-50', headerBg: 'bg-gradient-to-br from-green-600 to-emerald-700', textColor: 'text-green-800', label: 'Verified ✓', title: 'Product Appears Genuine', Icon: CheckCircle },
-    warning: { bgGradient: 'from-amber-50 to-yellow-50', headerBg: 'bg-gradient-to-br from-amber-500 to-orange-600', textColor: 'text-amber-800', label: 'Warning ⚠', title: 'Limited Verification Data', Icon: AlertTriangle },
-    counterfeit: { bgGradient: 'from-red-50 to-rose-50', headerBg: 'bg-gradient-to-br from-red-600 to-rose-700', textColor: 'text-red-800', label: 'Counterfeit ✕', title: 'Likely Counterfeit Product', Icon: XCircle },
-    pending: { bgGradient: 'from-gray-50 to-slate-50', headerBg: 'bg-gray-500', textColor: 'text-gray-800', label: 'Pending', title: 'Verification Incomplete', Icon: AlertTriangle }
+  // Status configuration
+  const isSafe = result.overallStatus === 'safe';
+  const isWarning = result.overallStatus === 'warning';
+  const isCounterfeit = result.overallStatus === 'counterfeit';
+
+  const statusConfig = {
+    safe: {
+      gradient: 'from-secondary-container/20 to-surface-container-lowest',
+      iconBg: 'bg-secondary-container/30',
+      iconColor: 'text-secondary',
+      icon: 'verified',
+      pillBg: 'bg-secondary-container/40',
+      pillText: 'text-on-secondary-container',
+      pillLabel: 'CONFIRMAM VERIFIED',
+      headline: 'Authentic Product',
+      subtitle: `${result.details.sourcesFound} of ${result.details.sourcesChecked} trusted sources confirmed this product.`,
+      confidenceBg: 'bg-secondary',
+      confidenceText: 'text-on-secondary',
+      confidenceLabel: `${Math.round(result.overallConfidence)}% Valid`,
+    },
+    warning: {
+      gradient: 'from-amber-50 to-surface-container-lowest',
+      iconBg: 'bg-amber-100/50',
+      iconColor: 'text-amber-700',
+      icon: 'warning',
+      pillBg: 'bg-amber-100',
+      pillText: 'text-amber-800',
+      pillLabel: 'LIMITED DATA',
+      headline: 'Verification Incomplete',
+      subtitle: 'Some sources returned no match. Exercise caution before use.',
+      confidenceBg: 'bg-amber-500',
+      confidenceText: 'text-white',
+      confidenceLabel: `${Math.round(result.overallConfidence)}% Uncertain`,
+    },
+    counterfeit: {
+      gradient: 'from-tertiary-fixed/30 to-surface-container-lowest',
+      iconBg: 'bg-tertiary-fixed/50',
+      iconColor: 'text-tertiary',
+      icon: 'block',
+      pillBg: 'bg-tertiary-fixed',
+      pillText: 'text-on-tertiary-fixed-variant',
+      pillLabel: 'COUNTERFEIT ALERT',
+      headline: 'Likely Counterfeit Product',
+      subtitle: 'This product was NOT found in official registries. Do not use.',
+      confidenceBg: 'bg-tertiary',
+      confidenceText: 'text-on-tertiary',
+      confidenceLabel: `${Math.round(result.overallConfidence)}% Risk`,
+    },
+    pending: {
+      gradient: 'from-surface-container to-surface-container-lowest',
+      iconBg: 'bg-surface-container-high',
+      iconColor: 'text-on-surface-variant',
+      icon: 'hourglass_empty',
+      pillBg: 'bg-surface-container',
+      pillText: 'text-on-surface-variant',
+      pillLabel: 'PENDING',
+      headline: 'Verification Incomplete',
+      subtitle: 'Unable to reach verification sources. Please try again.',
+      confidenceBg: 'bg-outline',
+      confidenceText: 'text-on-surface',
+      confidenceLabel: `${Math.round(result.overallConfidence)}%`,
+    },
   };
-  const config = STATUS_CONFIG[result.overallStatus];
-  const StatusIcon = config.Icon;
+
+  const config = statusConfig[result.overallStatus] || statusConfig.pending;
+
+  // WhatsApp share handler
+  const shareOnWhatsApp = () => {
+    const text = `ConfirmAm Verification Result%0A%0AProduct: ${result.productName || 'Unknown'}%0AStatus: ${config.headline}%0AConfidence: ${config.confidenceLabel}%0A%0AVerified via confirmam.vercel.app`;
+    window.open(`https://wa.me/?text=${text}`, '_blank');
+  };
+
+  // Physical security checklist items (generic, useful for most products)
+  const securityChecks = [
+    {
+      icon: 'verified_user',
+      title: 'Holographic Security Seal',
+      description: 'Genuine products have iridescent seals that shift colors under direct light. Counterfeits often have flat, printed stickers.',
+    },
+    {
+      icon: 'qr_code_scanner',
+      title: 'Scratch-and-Verify PIN',
+      description: 'Many Nigerian products have a scratch panel with a unique code. Send via SMS to the number on the pack for instant confirmation.',
+    },
+    {
+      icon: 'calendar_today',
+      title: 'Batch & Expiry Stamp',
+      description: 'Look for dot-matrix ink stamps (not printed labels) showing Batch No. and Expiry Date. Counterfeits often have smudged or missing stamps.',
+    },
+  ];
+
   return (
-    <div className={`min-h-screen bg-gradient-to-b ${config.bgGradient}`}>
+    <div className={`min-h-screen bg-gradient-to-b ${config.gradient}`}>
       <div className="md:max-w-2xl md:mx-auto md:py-8">
         <div className="md:bg-white md:rounded-3xl md:shadow-xl md:overflow-hidden">
-          <div className={`${config.headerBg} px-5 pt-5 pb-8 md:rounded-t-3xl`}>
-            <div className="flex items-center justify-between mb-6">
-              <button onClick={() => onNavigate('home')} className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center active:bg-white/30">
-                <ArrowLeft className="w-5 h-5 text-white" />
+          {/* Header with Back Button */}
+          <div className="bg-surface/80 backdrop-blur-xl px-5 pt-5 pb-4 md:rounded-t-3xl">
+            <div className="flex items-center justify-between mb-4">
+              <button onClick={() => onNavigate('home')} className="w-11 h-11 -ml-2 rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-colors active:scale-95">
+                <ArrowLeft className="w-6 h-6" />
               </button>
-              <span className="text-white/90 text-sm font-medium">Verification Result</span>
-              <div className="w-10" />
-            </div>
-            <div className="text-center">
-              <div className="w-20 h-20 bg-white/20 rounded-full flex items-center justify-center mx-auto mb-4">
-                <StatusIcon className="w-10 h-10 text-white" />
+              <h1 className="font-headline-sm text-headline-sm text-on-surface truncate">Verification Result</h1>
+              <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-on-primary text-[18px]">person</span>
               </div>
-              <div className="inline-block bg-white/20 px-4 py-1 rounded-full mb-3">
-                <span className="text-white font-bold text-sm">{config.label}</span>
-              </div>
-              <h1 className="text-white text-2xl font-bold mb-1">{config.title}</h1>
-              {result.productName && <p className="text-white/90 text-sm mt-2 font-medium">{result.productName}</p>}
-              {result.manufacturer && <p className="text-white/70 text-xs mt-1">{result.manufacturer}</p>}
             </div>
           </div>
-          <div className="px-5 -mt-4 pb-8">
-            <div className="bg-white rounded-2xl shadow-md border border-gray-100 p-4 mb-4">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-sm font-medium text-gray-700">Confidence Level</span>
-                <span className={`text-lg font-bold ${config.textColor}`}>{Math.round(result.overallConfidence)}%</span>
+
+          <div className="px-5 pb-8 space-y-4">
+            {/* Verification Hero Card */}
+            <div className="relative w-full rounded-3xl bg-surface-container-lowest p-space-lg shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06),0_2px_6px_-1px_rgba(15,23,42,0.03)] flex flex-col items-center text-center overflow-hidden">
+              {/* Ambient Glow */}
+              <div className={`absolute -top-12 -right-12 w-36 h-36 rounded-full ${isSafe ? 'bg-secondary-container/20' : isCounterfeit ? 'bg-tertiary-fixed/20' : 'bg-amber-100/20'} blur-2xl pointer-events-none`}></div>
+              <div className={`absolute -bottom-10 -left-10 w-32 h-32 rounded-full ${isSafe ? 'bg-primary-fixed/20' : isCounterfeit ? 'bg-tertiary-container/10' : 'bg-primary-fixed/10'} blur-xl pointer-events-none`}></div>
+
+              {/* Animated Status Badge */}
+              <div className="relative mb-3 flex items-center justify-center">
+                <div className={`w-16 h-16 rounded-full ${config.iconBg} flex items-center justify-center ${isSafe ? 'animate-pulse' : ''}`}>
+                  <div className={`w-12 h-12 rounded-full ${isSafe ? 'bg-secondary' : isCounterfeit ? 'bg-tertiary' : 'bg-amber-500'} flex items-center justify-center text-on-secondary shadow-md`}>
+                    <span className="material-symbols-outlined text-[28px]" style={{ fontVariationSettings: "'FILL' 1" }}>{config.icon}</span>
+                  </div>
+                </div>
+                {isSafe && (
+                  <div className="absolute -bottom-1 -right-1 bg-surface-container-lowest rounded-full p-0.5 shadow-sm">
+                    <span className="material-symbols-outlined text-secondary text-[16px] block">check_circle</span>
+                  </div>
+                )}
               </div>
-              <div className="w-full h-3 bg-gray-100 rounded-full overflow-hidden">
-                <div className={`h-full rounded-full transition-all duration-1000 ${result.overallStatus === 'safe' ? 'bg-green-500' : result.overallStatus === 'warning' ? 'bg-amber-500' : 'bg-red-500'}`} style={{ width: `${result.overallConfidence}%` }} />
+
+              {/* Official Verdict Pill */}
+              <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full ${config.pillBg} ${config.pillText} mb-2`}>
+                {isSafe && <span className="w-2 h-2 rounded-full bg-secondary animate-ping"></span>}
+                <span className="font-label-sm text-label-sm uppercase tracking-wider font-bold">{config.pillLabel}</span>
               </div>
-              <div className="mt-3 pt-3 border-t border-gray-100 grid grid-cols-3 gap-2 text-center">
-                <div><p className="text-lg font-bold text-gray-800">{result.details.sourcesChecked}</p><p className="text-xs text-gray-500">Sources</p></div>
-                <div><p className="text-lg font-bold text-green-600">{result.details.sourcesFound}</p><p className="text-xs text-gray-500">Found</p></div>
-                <div><p className="text-lg font-bold text-gray-800">{result.details.crossReferenceMatch ? '✓' : '—'}</p><p className="text-xs text-gray-500">Cross-Ref</p></div>
+
+              <h2 className="font-headline-lg text-headline-lg text-on-surface mb-1">{config.headline}</h2>
+              <p className="font-body-md text-body-md text-on-surface-variant max-w-[280px]">{config.subtitle}</p>
+
+              {/* Confidence Score Bar */}
+              <div className="w-full mt-4 bg-surface-container-low rounded-2xl p-3 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-secondary text-[20px]">shield_with_heart</span>
+                  <span className="font-label-md text-label-md text-on-surface">Confidence Score</span>
+                </div>
+                <span className={`px-2.5 py-0.5 rounded-full ${config.confidenceBg} ${config.confidenceText} font-label-md text-label-md font-bold`}>
+                  {config.confidenceLabel}
+                </span>
               </div>
             </div>
 
-            {/* Scanned Product Details Panel */}
+            {/* Product Detail Card */}
+            {(result.productName || result.manufacturer || result.nafdacNumber) && (
+              <div className="w-full rounded-3xl bg-surface-container-lowest p-space-lg shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06),0_2px_6px_-1px_rgba(15,23,42,0.03)]">
+                <div className="flex items-start gap-3 mb-4">
+                  <div className="w-14 h-14 rounded-2xl bg-surface-container-low flex items-center justify-center shrink-0 overflow-hidden">
+                    <span className="material-symbols-outlined text-primary text-[32px]">medication</span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    {result.category && (
+                      <div className="inline-block px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-sm text-label-sm uppercase mb-1">
+                        {result.category}
+                      </div>
+                    )}
+                    <h3 className="font-headline-sm text-headline-sm text-on-surface leading-tight truncate">
+                      {result.productName || 'Unknown Product'}
+                    </h3>
+                    <p className="font-body-sm text-body-sm text-on-surface-variant line-clamp-1">
+                      {result.manufacturer || 'Manufacturer unknown'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Metadata Matrix */}
+                <div className="space-y-2.5 pt-2">
+                  {result.nafdacNumber && (
+                    <div className="flex items-center justify-between py-1.5 px-3 rounded-xl bg-surface-container-low">
+                      <span className="font-label-md text-label-md text-on-surface-variant">NAFDAC Reg. No</span>
+                      <span className="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1">
+                        {result.nafdacNumber}
+                        <span className="material-symbols-outlined text-secondary text-[16px]">verified</span>
+                      </span>
+                    </div>
+                  )}
+                  {result.manufacturer && (
+                    <div className="flex items-center justify-between py-1.5 px-3 rounded-xl bg-surface-container-low">
+                      <span className="font-label-md text-label-md text-on-surface-variant">Manufacturer</span>
+                      <span className="font-label-md text-label-md text-on-surface text-right truncate max-w-[200px]">{result.manufacturer}</span>
+                    </div>
+                  )}
+                  {result.barcode && (
+                    <div className="flex items-center justify-between py-1.5 px-3 rounded-xl bg-surface-container-low">
+                      <span className="font-label-md text-label-md text-on-surface-variant">Registered Barcode</span>
+                      <span className="font-label-md text-label-md text-on-surface font-mono">{result.barcode}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Scanned OCR Details (if camera was used) */}
             {(result.batchNumber || result.expiryDate || result.ocrManufacturer) && (
-              <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 mb-4">
-                <h3 className="text-base font-bold text-blue-900 mb-3 flex items-center gap-2">
-                  <Camera className="w-4 h-4 text-blue-600" />
+              <div className="bg-primary-fixed/30 border border-primary-fixed rounded-2xl p-4">
+                <h3 className="text-base font-bold text-primary mb-3 flex items-center gap-2">
+                  <Camera className="w-4 h-4" />
                   Scanned Product Details
                 </h3>
                 <div className="space-y-2">
                   {result.batchNumber && (
                     <div className="flex items-start gap-2">
-                      <span className="text-xs font-semibold text-blue-700 w-24 flex-shrink-0">Batch/Lot:</span>
-                      <span className="text-sm font-mono text-blue-900 bg-white px-2 py-0.5 rounded border border-blue-100">{result.batchNumber}</span>
+                      <span className="text-xs font-semibold text-primary w-24 flex-shrink-0">Batch/Lot:</span>
+                      <span className="text-sm font-mono text-on-surface bg-surface-container-lowest px-2 py-0.5 rounded border border-primary-fixed">{result.batchNumber}</span>
                     </div>
                   )}
                   {result.expiryDate && (
                     <div className="flex items-start gap-2">
-                      <span className="text-xs font-semibold text-blue-700 w-24 flex-shrink-0">Expiry Date:</span>
-                      <span className="text-sm font-medium text-blue-900">{result.expiryDate}</span>
+                      <span className="text-xs font-semibold text-primary w-24 flex-shrink-0">Expiry Date:</span>
+                      <span className="text-sm font-medium text-on-surface">{result.expiryDate}</span>
                     </div>
                   )}
                   {result.ocrManufacturer && (
                     <div className="flex items-start gap-2">
-                      <span className="text-xs font-semibold text-blue-700 w-24 flex-shrink-0">Manufacturer:</span>
-                      <span className="text-sm text-blue-900">{result.ocrManufacturer}</span>
+                      <span className="text-xs font-semibold text-primary w-24 flex-shrink-0">Manufacturer:</span>
+                      <span className="text-sm text-on-surface">{result.ocrManufacturer}</span>
                     </div>
                   )}
                 </div>
-                <p className="text-[10px] text-blue-600 mt-3 italic">* Verify these details match the physical product packaging exactly.</p>
+                <p className="text-[10px] text-primary/70 mt-3 italic">* Verify these details match the physical product packaging exactly.</p>
               </div>
             )}
 
-            <div className="bg-white rounded-2xl shadow-md border border-gray-100 p-4 mb-4">
-              <h3 className="text-base font-bold text-gray-900 mb-3">Verification Sources</h3>
-              <div className="space-y-2">
-                {result.sources.map((source) => <SourceCard key={source.id} source={source} />)}
+            {/* Multi-Source Cross-Reference Section */}
+            <div className="w-full">
+              <div className="flex items-center justify-between mb-2 px-1">
+                <span className="font-label-lg text-label-lg text-on-surface font-bold tracking-tight">Verified Data Sources</span>
+                <span className="font-label-sm text-label-sm text-secondary flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+                  {result.details.sourcesFound} of {result.details.sourcesChecked} Matched
+                </span>
+              </div>
+              <div className="space-y-2.5">
+                {result.sources.map((source) => (
+                  <SourceCard key={source.id} source={source} />
+                ))}
               </div>
             </div>
-            <div className="bg-white rounded-2xl shadow-md border border-gray-100 p-4 mb-4">
-              <h3 className="text-base font-bold text-gray-900 mb-3">What You Should Do</h3>
-              <div className="space-y-2">
-                {result.recommendations.map((rec, index) => (
-                  <div key={index} className="flex items-start gap-2">
-                    <span className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 text-xs font-bold ${result.overallStatus === 'safe' ? 'bg-green-100 text-green-700' : result.overallStatus === 'warning' ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>{index + 1}</span>
-                    <p className="text-sm text-gray-700 leading-relaxed">{rec}</p>
+
+            {/* Physical Security Checklist */}
+            <div className="w-full rounded-3xl bg-surface-container-lowest p-space-lg shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06),0_2px_6px_-1px_rgba(15,23,42,0.03)]">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="font-headline-sm text-headline-sm text-on-surface">Physical Security Check</h3>
+                <span className="font-label-sm text-label-sm uppercase tracking-wide text-primary-container bg-primary-fixed px-2 py-0.5 rounded-full">Inspection</span>
+              </div>
+              <p className="font-body-sm text-body-sm text-on-surface-variant mb-4">
+                Compare your physical pack against these authenticated manufacturer security traits:
+              </p>
+              <div className="space-y-3">
+                {securityChecks.map((item, idx) => (
+                  <div key={idx} className="flex items-start gap-3 p-3 rounded-2xl bg-surface-container-low">
+                    <div className="w-7 h-7 rounded-full bg-surface-container-lowest flex items-center justify-center text-secondary shrink-0 mt-0.5 shadow-sm">
+                      <span className="material-symbols-outlined text-[16px]">{item.icon}</span>
+                    </div>
+                    <div>
+                      <div className="font-label-lg text-label-lg text-on-surface font-semibold">{item.title}</div>
+                      <p className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">{item.description}</p>
+                    </div>
                   </div>
                 ))}
               </div>
             </div>
-            {result.overallStatus === 'counterfeit' && (
-              <div className="bg-red-50 border border-red-200 rounded-2xl p-4 mb-4">
-                <h3 className="text-base font-bold text-red-800 mb-2 flex items-center gap-2"><Phone className="w-4 h-4" />Report This Product</h3>
-                <div className="space-y-2">
-                  <a href="tel:08006233221" className="flex items-center gap-2 bg-white border border-red-200 rounded-xl p-3 active:bg-red-50">
-                    <Phone className="w-5 h-5 text-red-600" />
-                    <div><p className="text-sm font-bold text-red-800">Call NAFDAC Hotline</p><p className="text-xs text-red-600">0800-NAFDAC-1 (0800-6233-221)</p></div>
-                  </a>
-                  <a href="https://greenbook.nafdac.gov.ng/" target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 bg-white border border-red-200 rounded-xl p-3 active:bg-red-50">
-                    <ExternalLink className="w-5 h-5 text-red-600" />
-                    <div><p className="text-sm font-bold text-red-800">Search NAFDAC Greenbook</p><p className="text-xs text-red-600">greenbook.nafdac.gov.ng</p></div>
-                  </a>
+
+            {/* Action CTAs */}
+            <div className="flex flex-col gap-3 pt-2">
+              {/* Primary: Verify Another */}
+              <button
+                onClick={onRescan}
+                className="w-full h-14 rounded-2xl bg-primary text-on-primary font-label-lg text-label-lg flex items-center justify-center gap-2 shadow-[0_4px_14px_rgba(88,53,176,0.35)] active:scale-[0.98] transition-all"
+              >
+                <span className="material-symbols-outlined text-[20px]">qr_code_scanner</span>
+                <span>Verify Another Item</span>
+              </button>
+
+              {/* Secondary: WhatsApp Share */}
+              <button
+                onClick={shareOnWhatsApp}
+                className="w-full h-14 rounded-2xl bg-surface-container-lowest text-on-surface font-label-lg text-label-lg flex items-center justify-center gap-2 shadow-sm hover:bg-surface-container-low active:scale-[0.98] transition-all"
+              >
+                <span className="material-symbols-outlined text-secondary text-[20px]">share</span>
+                <span>Share Certificate on WhatsApp</span>
+              </button>
+
+              {/* Tertiary: Report Suspicion (only for non-safe results) */}
+              {!isSafe && (
+                <div className="text-center pt-2">
+                  <button
+                    onClick={() => onNavigate('home')}
+                    className="inline-flex items-center gap-1.5 font-label-md text-label-md text-tertiary hover:underline transition-all"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">flag</span>
+                    <span>Suspect tampering or fake packaging? Report to NAFDAC</span>
+                  </button>
                 </div>
-              </div>
-            )}
-            <div className="flex gap-3 mb-8">
-              <button onClick={onRescan} className="flex-1 bg-white border-2 border-gray-200 rounded-xl py-3.5 px-4 font-medium text-gray-700 flex items-center justify-center gap-2 hover:border-gray-300 transition-colors">
-                <RefreshCw className="w-4 h-4" />Scan Again
-              </button>
-              <button onClick={() => onNavigate('home')} className="flex-1 bg-emerald-600 rounded-xl py-3.5 px-4 font-medium text-white flex items-center justify-center gap-2 shadow-md hover:bg-emerald-500 transition-colors">
-                <Home className="w-4 h-4" />Home
-              </button>
+              )}
+
+              {/* Counterfeit-specific: Emergency Report */}
+              {isCounterfeit && (
+                <div className="bg-tertiary-fixed/30 border border-tertiary-fixed rounded-2xl p-4 mt-2">
+                  <h3 className="text-base font-bold text-tertiary mb-3 flex items-center gap-2">
+                    <Phone className="w-4 h-4" />
+                    Report This Product
+                  </h3>
+                  <div className="space-y-2">
+                    <a
+                      href="tel:08006233221"
+                      className="flex items-center gap-2 bg-surface-container-lowest border border-tertiary-fixed rounded-xl p-3 active:bg-tertiary-fixed/20"
+                    >
+                      <Phone className="w-5 h-5 text-tertiary" />
+                      <div>
+                        <p className="text-sm font-bold text-tertiary">Call NAFDAC Hotline</p>
+                        <p className="text-xs text-tertiary/80">0800-NAFDAC-1 (0800-6233-221)</p>
+                      </div>
+                    </a>
+                    <a
+                      href="https://greenbook.nafdac.gov.ng/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-2 bg-surface-container-lowest border border-tertiary-fixed rounded-xl p-3 active:bg-tertiary-fixed/20"
+                    >
+                      <ExternalLink className="w-5 h-5 text-tertiary" />
+                      <div>
+                        <p className="text-sm font-bold text-tertiary">Search NAFDAC Greenbook</p>
+                        <p className="text-xs text-tertiary/80">greenbook.nafdac.gov.ng</p>
+                      </div>
+                    </a>
+                  </div>
+                </div>
+              )}
             </div>
-            <p className="text-center text-xs text-gray-400 pb-4">Verified on {result.timestamp.toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+
+            {/* Timestamp */}
+            <p className="text-center text-xs text-on-surface-variant pb-4">
+              Verified on {result.timestamp.toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}
+            </p>
           </div>
         </div>
       </div>
     </div>
   );
 };
+
 
 // ============================================================================
 // SOURCE CARD
