@@ -218,3 +218,7 @@ input, textarea, select {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Laser scan animation for Home Hub */
+@keyframes laser { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(60px); } }
+.animate-laser { animation: laser 2s ease-in-out infinite; }
