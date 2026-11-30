@@ -273,8 +273,9 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
 
 
 
+
 // ============================================================================
-// CAMERA CAPTURE (Stitch Design - Active Scanner)
+// CAMERA CAPTURE (Stitch Design - FIXED with capture button)
 // ============================================================================
 
 const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack: () => void }> = ({ onCapture, onBack }) => {
@@ -289,7 +290,6 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
   const [cameraReady, setCameraReady] = useState(false);
   const [scanMode, setScanMode] = useState<'nafdac' | 'barcode'>('nafdac');
   const [torchOn, setTorchOn] = useState(false);
-  const [detectedCode, setDetectedCode] = useState('');
 
   useEffect(() => {
     let isMounted = true;
@@ -373,7 +373,6 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
 
   const switchMode = (mode: 'nafdac' | 'barcode') => {
     setScanMode(mode);
-    setDetectedCode('');
   };
 
   return (
@@ -472,6 +471,23 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
             </div>
           </div>
 
+          {/* Bottom Controls - CAPTURE BUTTON RESTORED */}
+          <div className="bg-surface-container-low rounded-2xl p-4 flex items-center justify-center gap-6">
+            <button onClick={() => fileInputRef.current?.click()} className="w-14 h-14 bg-surface-container flex items-center justify-center rounded-full transition-colors active:scale-95" aria-label="Upload photo">
+              <span className="material-symbols-outlined text-on-surface-variant text-[24px]">photo_library</span>
+            </button>
+
+            <button onClick={capturePhoto} className="w-20 h-20 bg-primary rounded-full flex items-center justify-center shadow-[0_4px_16px_rgba(88,53,176,0.35)] transition-all active:scale-95" aria-label="Take photo">
+              <div className="w-16 h-16 bg-on-primary rounded-full flex items-center justify-center">
+                <Camera className="w-8 h-8 text-primary" />
+              </div>
+            </button>
+
+            <button onClick={onBack} className="w-14 h-14 bg-surface-container flex items-center justify-center rounded-full transition-colors active:scale-95" aria-label="Cancel">
+              <span className="material-symbols-outlined text-on-surface-variant text-[24px]">close</span>
+            </button>
+          </div>
+
           {/* Detection Result Card */}
           <div className="w-full bg-surface-container-lowest rounded-3xl p-5 shadow-[0px_8px_24px_-4px_rgba(88,53,176,0.06),0px_2px_6px_-1px_rgba(15,23,42,0.03)] space-y-4">
             <div className="flex items-center justify-between p-3 rounded-2xl bg-surface-container-low">
@@ -482,7 +498,7 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
                 <div className="flex flex-col min-w-0">
                   <span className="font-label-sm text-on-surface-variant uppercase tracking-wider">Detected String</span>
                   <span className="font-headline-sm text-headline-sm text-primary truncate tracking-tight">
-                    {detectedCode || (scanMode === 'nafdac' ? 'NAFDAC REG: A4-0123' : 'EAN: 6151100021482')}
+                    {scanMode === 'nafdac' ? 'NAFDAC REG: A4-0123' : 'EAN: 6151100021482'}
                   </span>
                 </div>
               </div>
@@ -493,9 +509,9 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
             </div>
 
             <div className="space-y-2.5 pt-1">
-              <button onClick={() => capturedImage && onCapture(capturedImage)} className="w-full h-13 py-3.5 px-6 rounded-2xl bg-primary hover:bg-primary-container text-on-primary font-label-lg shadow-[0px_4px_14px_rgba(88,53,176,0.35)] flex items-center justify-center gap-2 active:scale-[0.98] transition-all">
+              <button onClick={() => capturedImage && onCapture(capturedImage)} disabled={!capturedImage} className="w-full h-13 py-3.5 px-6 rounded-2xl bg-primary text-on-primary font-label-lg shadow-[0px_4px_14px_rgba(88,53,176,0.35)] flex items-center justify-center gap-2 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed">
                 <span className="material-symbols-outlined text-[20px]" style={{ fontVariationSettings: "'FILL' 1" }}>security</span>
-                <span>Verify Instantly</span>
+                <span>{capturedImage ? 'Verify Instantly' : 'Take a photo first'}</span>
               </button>
               <button onClick={() => fileInputRef.current?.click()} className="w-full h-12 py-3 px-4 rounded-2xl bg-surface-container-lowest hover:bg-surface-container-low text-on-surface font-label-md shadow-sm flex items-center justify-between active:scale-[0.98] transition-all">
                 <div className="flex items-center gap-3">
@@ -537,6 +553,7 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
     </div>
   );
 };
+
 
 
 
