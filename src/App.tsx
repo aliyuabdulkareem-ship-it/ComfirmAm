@@ -23,8 +23,10 @@ import { extractFromImage } from './services/ocrService';
 type AppScreen = 'home' | 'camera' | 'processing' | 'results' | 'manual' | 'barcode' | 'report';
 type ProcessingStage = 'analyzing' | 'extracting' | 'verifying' | 'completing';
 
+
+
 // ============================================================================
-// HOME HUB
+// HOME HUB (With Smart Auto-Format Input)
 // ============================================================================
 
 interface HomeHubProps {
@@ -42,11 +44,60 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
     { code: '6156000100158', name: 'Indomie Chicken 70g', tag: 'Barcode', tagColor: 'bg-primary-fixed text-on-primary-fixed-variant' },
   ];
 
+  // SMART INPUT HANDLER: Auto-formats NAFDAC numbers and detects Barcodes
+  const handleInputChange = (value: string) => {
+    // 1. Remove spaces and convert to uppercase
+    let cleaned = value.replace(/\s/g, '').toUpperCase();
+    
+    // 2. Detect if input contains letters (NAFDAC) or is numbers only (Barcode)
+    const hasLetters = /[A-Z]/.test(cleaned);
+    
+    if (hasLetters) {
+      // --- NAFDAC MODE ---
+      // Allow only Letters, Numbers, and Dash
+      cleaned = cleaned.replace(/[^A-Z0-9-]/g, '');
+      
+      // Auto-insert dash if missing (e.g., "A40123" -> "A4-0123")
+      // Logic: If length > 2 and no dash exists, insert dash after 2nd character
+      if (cleaned.length > 2 && !cleaned.includes('-')) {
+        cleaned = `${cleaned.slice(0, 2)}-${cleaned.slice(2)}`;
+      }
+      
+      // Limit length to prevent overflow (Max format: XX-XXXXXX = 9 chars)
+      if (cleaned.length > 9) {
+        cleaned = cleaned.slice(0, 9);
+      }
+    } else {
+      // --- BARCODE MODE ---
+      // Allow only Numbers
+      cleaned = cleaned.replace(/\D/g, '');
+      
+      // Limit length (Max barcode is usually 14 digits)
+      if (cleaned.length > 14) {
+        cleaned = cleaned.slice(0, 14);
+      }
+    }
+    
+    setManualInput(cleaned);
+  };
+
   const handleVerify = () => {
     const val = manualInput.trim();
     if (!val) return;
+    
+    // Final check: Is it a barcode (all numbers) or NAFDAC (has letters/dash)?
     const isBarcode = /^\d{8,14}$/.test(val);
-    onVerify(isBarcode ? { barcode: val } : { nafdacNumber: val });
+    
+    if (isBarcode) {
+      onVerify({ barcode: val });
+    } else {
+      // Ensure NAFDAC format is perfect before sending
+      let nafdacVal = val.toUpperCase();
+      if (!nafdacVal.includes('-') && nafdacVal.length > 2) {
+        nafdacVal = `${nafdacVal.slice(0, 2)}-${nafdacVal.slice(2)}`;
+      }
+      onVerify({ nafdacNumber: nafdacVal });
+    }
   };
 
   const handlePreset = (code: string) => {
@@ -153,10 +204,10 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
               <span className="material-symbols-outlined absolute left-3 text-[20px] text-outline">search</span>
               <input
                 value={manualInput}
-                onChange={(e) => setManualInput(e.target.value)}
+                onChange={(e) => handleInputChange(e.target.value)}
                 onKeyDown={handleManualKey}
-                placeholder="e.g. A4-0123 or 6156000100158"
-                className="w-full bg-surface-container-lowest text-on-surface placeholder:text-outline py-2.5 pl-10 pr-24 rounded-xl font-body-md text-body-md focus:outline-none focus:ring-2 focus:ring-primary shadow-sm"
+                placeholder="e.g. A40123 or 6156000100158"
+                className="w-full bg-surface-container-lowest text-on-surface placeholder:text-outline py-2.5 pl-10 pr-24 rounded-xl font-body-md text-body-md focus:outline-none focus:ring-2 focus:ring-primary shadow-sm uppercase"
               />
               <button
                 onClick={handleVerify}
@@ -262,6 +313,8 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
     </div>
   );
 };
+
+
 
 // ============================================================================
 // CAMERA CAPTURE
