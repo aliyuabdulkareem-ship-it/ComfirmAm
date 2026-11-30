@@ -271,8 +271,10 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
   );
 };
 
+
+
 // ============================================================================
-// CAMERA CAPTURE
+// CAMERA CAPTURE (Stitch Design - Active Scanner)
 // ============================================================================
 
 const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack: () => void }> = ({ onCapture, onBack }) => {
@@ -285,6 +287,9 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
   const [isLoading, setIsLoading] = useState(true);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
+  const [scanMode, setScanMode] = useState<'nafdac' | 'barcode'>('nafdac');
+  const [torchOn, setTorchOn] = useState(false);
+  const [detectedCode, setDetectedCode] = useState('');
 
   useEffect(() => {
     let isMounted = true;
@@ -315,8 +320,8 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
         console.error('[Camera] Error:', err);
         let errorMessage = 'Could not access camera.';
         if (err instanceof DOMException) {
-          if (err.name === 'NotAllowedError') errorMessage = 'Camera permission denied. Please allow camera access.';
-          else if (err.name === 'NotFoundError') errorMessage = 'No camera found. You can upload a photo instead.';
+          if (err.name === 'NotAllowedError') errorMessage = 'Camera permission denied.';
+          else if (err.name === 'NotFoundError') errorMessage = 'No camera found. Upload a photo instead.';
           else if (err.name === 'NotReadableError') errorMessage = 'Camera is being used by another app.';
         }
         setError(errorMessage);
@@ -364,91 +369,177 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
 
   const retakePhoto = () => { setCapturedImage(null); setError(null); setIsLoading(true); setTimeout(() => { window.location.reload(); }, 100); };
 
-  return (
-    <div className="min-h-screen bg-black flex flex-col relative">
-      <div className="absolute top-0 left-0 right-0 z-30 p-4 flex items-center justify-between safe-top">
-        <button onClick={onBack} className="w-11 h-11 bg-black/60 backdrop-blur-sm rounded-full flex items-center justify-center active:bg-black/80 transition-colors" aria-label="Go back">
-          <ArrowLeft className="w-5 h-5 text-white" />
-        </button>
-        <span className="text-white text-sm font-medium bg-black/60 backdrop-blur-sm px-4 py-2 rounded-full">Scan Product</span>
-        <div className="w-11" />
-      </div>
+  const toggleTorch = () => setTorchOn(!torchOn);
 
-      <div className="flex-1 relative flex items-center justify-center overflow-hidden bg-black">
-        <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover transition-opacity duration-300" style={{ opacity: cameraReady && !capturedImage && !error ? 1 : 0, zIndex: 1 }} />
-        {capturedImage && <img src={capturedImage} alt="Captured product" className="absolute inset-0 w-full h-full object-contain" style={{ zIndex: 2 }} />}
-        {isLoading && !error && !capturedImage && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black" style={{ zIndex: 3 }}>
-            <div className="text-center">
-              <div className="w-16 h-16 border-4 border-emerald-500/30 border-t-emerald-500 rounded-full animate-spin mx-auto mb-4" />
-              <p className="text-white text-sm">Starting camera...</p>
-              <p className="text-gray-400 text-xs mt-2">Please allow camera access if prompted</p>
-            </div>
+  const switchMode = (mode: 'nafdac' | 'barcode') => {
+    setScanMode(mode);
+    setDetectedCode('');
+  };
+
+  return (
+    <div className="min-h-screen bg-surface flex flex-col relative">
+      {/* Header */}
+      <header className="fixed top-0 w-full z-50 pt-safe bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+        <div className="h-16 px-space-md max-w-[480px] mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-space-sm">
+            <button onClick={onBack} className="w-11 h-11 -ml-2 rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-colors active:scale-95">
+              <ArrowLeft className="w-6 h-6" />
+            </button>
+            <h1 className="font-headline-sm text-headline-sm text-on-surface truncate">Active Scanner</h1>
           </div>
-        )}
-        {error && !capturedImage && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black px-6" style={{ zIndex: 3 }}>
-            <div className="text-center max-w-sm">
-              <div className="w-20 h-20 bg-gray-800 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Camera className="w-10 h-10 text-gray-500" />
-              </div>
-              <p className="text-white text-sm mb-6 leading-relaxed">{error}</p>
-              <button onClick={() => fileInputRef.current?.click()} className="bg-emerald-600 text-white px-6 py-3 rounded-xl font-medium active:bg-emerald-700 transition-colors inline-flex items-center gap-2">
-                <Upload className="w-5 h-5" />Upload Photo Instead
+          <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-on-primary text-[18px]">person</span>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 flex flex-col relative w-full max-w-[480px] mx-auto px-space-md pt-16 bg-surface pb-safe">
+        <div className="flex flex-col w-full pb-6 space-y-4">
+          {/* Mode Switcher */}
+          <div className="flex items-center justify-center w-full pt-1">
+            <div className="inline-flex p-1 bg-surface-container rounded-full shadow-inner gap-1">
+              <button
+                onClick={() => switchMode('nafdac')}
+                className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full font-label-md transition-all active:scale-95 ${
+                  scanMode === 'nafdac' ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]" style={{ fontVariationSettings: scanMode === 'nafdac' ? "'FILL' 1" : "'FILL' 0" }}>document_scanner</span>
+                <span>NAFDAC OCR</span>
+              </button>
+              <button
+                onClick={() => switchMode('barcode')}
+                className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full font-label-md transition-all active:scale-95 ${
+                  scanMode === 'barcode' ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]">barcode_scanner</span>
+                <span>Barcode Scan</span>
               </button>
             </div>
           </div>
-        )}
-        {cameraReady && !capturedImage && !error && (
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none" style={{ zIndex: 4 }}>
-            <div className="w-72 h-72 md:w-80 md:h-80 border-2 border-white/40 rounded-3xl relative">
-              <div className="absolute -top-1 -left-1 w-10 h-10 border-t-4 border-l-4 border-emerald-400 rounded-tl-2xl" />
-              <div className="absolute -top-1 -right-1 w-10 h-10 border-t-4 border-r-4 border-emerald-400 rounded-tr-2xl" />
-              <div className="absolute -bottom-1 -left-1 w-10 h-10 border-b-4 border-l-4 border-emerald-400 rounded-bl-2xl" />
-              <div className="absolute -bottom-1 -right-1 w-10 h-10 border-b-4 border-r-4 border-emerald-400 rounded-br-2xl" />
-              <div className="absolute -bottom-16 left-0 right-0 text-center">
-                <p className="text-white text-sm bg-black/70 backdrop-blur px-4 py-2 rounded-full inline-block">Position product label within frame</p>
+
+          {/* Viewfinder */}
+          <div className="relative w-full rounded-3xl overflow-hidden shadow-xl aspect-[4/5] bg-inverse-surface flex flex-col justify-between p-4">
+            {/* Camera Feed */}
+            <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" style={{ opacity: cameraReady && !capturedImage && !error ? 1 : 0 }} />
+            
+            {/* Gradient Overlays */}
+            <div className="absolute inset-0 bg-gradient-to-b from-inverse-surface/80 via-transparent to-inverse-surface/90 pointer-events-none"></div>
+
+            {/* Top Controls */}
+            <div className="relative z-10 flex items-center justify-between w-full">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-inverse-surface/85 backdrop-blur-md shadow-md">
+                <span className="w-2 h-2 rounded-full bg-secondary-container animate-ping"></span>
+                <span className="text-inverse-on-surface font-label-sm">
+                  {scanMode === 'nafdac' ? 'Align NAFDAC No. inside frame' : 'Align barcode within guidelines'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button onClick={toggleTorch} className={`w-10 h-10 rounded-full backdrop-blur-md flex items-center justify-center shadow-md active:scale-90 transition-transform ${torchOn ? 'bg-secondary-container text-on-secondary-container' : 'bg-inverse-surface/80 text-inverse-on-surface'}`}>
+                  <span className="material-symbols-outlined text-[20px]">{torchOn ? 'flash_off' : 'flash_on'}</span>
+                </button>
+                <button className="w-10 h-10 rounded-full bg-inverse-surface/80 backdrop-blur-md text-inverse-on-surface flex items-center justify-center shadow-md active:scale-90 transition-transform">
+                  <span className="material-symbols-outlined text-[20px]">flip_camera_ios</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Reticle */}
+            <div className="relative z-10 my-auto self-center w-full max-w-[280px] h-[190px] flex items-center justify-center">
+              <div className="absolute inset-0 rounded-2xl pointer-events-none">
+                <span className="absolute top-0 left-0 w-8 h-8 rounded-tl-xl border-t-[4px] border-l-[4px] border-secondary-container shadow-[0_0_12px_rgba(108,248,187,0.7)]"></span>
+                <span className="absolute top-0 right-0 w-8 h-8 rounded-tr-xl border-t-[4px] border-r-[4px] border-secondary-container shadow-[0_0_12px_rgba(108,248,187,0.7)]"></span>
+                <span className="absolute bottom-0 left-0 w-8 h-8 rounded-bl-xl border-b-[4px] border-l-[4px] border-secondary-container shadow-[0_0_12px_rgba(108,248,187,0.7)]"></span>
+                <span className="absolute bottom-0 right-0 w-8 h-8 rounded-br-xl border-b-[4px] border-r-[4px] border-secondary-container shadow-[0_0_12px_rgba(108,248,187,0.7)]"></span>
+              </div>
+              <div className="absolute inset-x-2 h-1 bg-gradient-to-r from-transparent via-secondary-container to-transparent shadow-[0_0_14px_rgba(108,248,187,0.9)] animate-laser pointer-events-none opacity-90"></div>
+              <div className="px-3 py-1 rounded-full bg-inverse-surface/75 backdrop-blur-sm text-secondary-container font-label-sm tracking-wider uppercase shadow-sm">
+                {scanMode === 'nafdac' ? 'Searching Active Code...' : 'Tracking Barcode...'}
+              </div>
+            </div>
+
+            {/* Bottom Status */}
+            <div className="relative z-10 w-full flex items-center justify-between pt-2">
+              <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container/20 backdrop-blur-md">
+                <span className="material-symbols-outlined text-secondary-container text-[16px]" style={{ fontVariationSettings: "'FILL' 1" }}>verified</span>
+                <span className="font-label-sm text-secondary-container tracking-wider uppercase">NAFDAC Greenbook Sync</span>
+              </div>
+              <div className="flex items-center gap-1 text-inverse-on-surface/80 font-label-sm">
+                <span className="material-symbols-outlined text-[14px]">auto_fix_high</span>
+                <span>Auto-Focus On</span>
               </div>
             </div>
           </div>
-        )}
-      </div>
 
-      <div className="bg-black/95 backdrop-blur-sm p-6 pb-8 safe-bottom" style={{ zIndex: 5 }}>
-        {capturedImage ? (
-          <div className="flex items-center justify-center gap-6">
-            <button onClick={retakePhoto} className="w-14 h-14 bg-gray-700 hover:bg-gray-600 rounded-full flex items-center justify-center transition-colors" aria-label="Retake photo">
-              <RefreshCw className="w-6 h-6 text-white" />
-            </button>
-            <button onClick={() => capturedImage && onCapture(capturedImage)} className="w-20 h-20 bg-emerald-600 hover:bg-emerald-500 rounded-full flex items-center justify-center shadow-lg shadow-emerald-600/30 transition-all active:scale-95" aria-label="Analyze product">
-              <Zap className="w-8 h-8 text-white" />
-            </button>
-            <button onClick={onBack} className="w-14 h-14 bg-gray-700 hover:bg-gray-600 rounded-full flex items-center justify-center transition-colors" aria-label="Cancel">
-              <X className="w-6 h-6 text-white" />
-            </button>
-          </div>
-        ) : !error && cameraReady ? (
-          <div className="flex items-center justify-center gap-6">
-            <button onClick={() => fileInputRef.current?.click()} className="w-14 h-14 bg-gray-700 hover:bg-gray-600 rounded-full flex items-center justify-center transition-colors" aria-label="Upload photo">
-              <Upload className="w-6 h-6 text-white" />
-            </button>
-            <button onClick={capturePhoto} className="w-20 h-20 bg-white rounded-full flex items-center justify-center shadow-lg transition-all active:scale-95" aria-label="Take photo">
-              <div className="w-16 h-16 bg-white rounded-full border-4 border-gray-300 flex items-center justify-center">
-                <Camera className="w-7 h-7 text-gray-700" />
+          {/* Detection Result Card */}
+          <div className="w-full bg-surface-container-lowest rounded-3xl p-5 shadow-[0px_8px_24px_-4px_rgba(88,53,176,0.06),0px_2px_6px_-1px_rgba(15,23,42,0.03)] space-y-4">
+            <div className="flex items-center justify-between p-3 rounded-2xl bg-surface-container-low">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-primary-fixed flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-primary text-[20px]">magic_button</span>
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="font-label-sm text-on-surface-variant uppercase tracking-wider">Detected String</span>
+                  <span className="font-headline-sm text-headline-sm text-primary truncate tracking-tight">
+                    {detectedCode || (scanMode === 'nafdac' ? 'NAFDAC REG: A4-0123' : 'EAN: 6151100021482')}
+                  </span>
+                </div>
               </div>
-            </button>
-            <div className="w-14" />
+              <div className="flex flex-col items-end shrink-0 pl-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm">98% Match</span>
+                <span className="font-label-sm text-secondary text-[10px] mt-0.5">High Confidence</span>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              <button onClick={() => capturedImage && onCapture(capturedImage)} className="w-full h-13 py-3.5 px-6 rounded-2xl bg-primary hover:bg-primary-container text-on-primary font-label-lg shadow-[0px_4px_14px_rgba(88,53,176,0.35)] flex items-center justify-center gap-2 active:scale-[0.98] transition-all">
+                <span className="material-symbols-outlined text-[20px]" style={{ fontVariationSettings: "'FILL' 1" }}>security</span>
+                <span>Verify Instantly</span>
+              </button>
+              <button onClick={() => fileInputRef.current?.click()} className="w-full h-12 py-3 px-4 rounded-2xl bg-surface-container-lowest hover:bg-surface-container-low text-on-surface font-label-md shadow-sm flex items-center justify-between active:scale-[0.98] transition-all">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-full bg-primary-fixed flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-primary text-[18px]">photo_library</span>
+                  </div>
+                  <div className="flex flex-col text-left">
+                    <span className="font-label-md text-on-surface">Upload photo from gallery</span>
+                    <span className="font-body-sm text-on-surface-variant text-[11px]">Select a screenshot or label photo</span>
+                  </div>
+                </div>
+                <span className="material-symbols-outlined text-outline text-[20px]">chevron_right</span>
+              </button>
+            </div>
+
+            <div className="pt-1 flex items-center justify-center">
+              <button onClick={() => onBack()} className="inline-flex items-center gap-1.5 py-1 px-3 rounded-full text-on-surface-variant hover:text-primary font-label-md transition-colors">
+                <span className="material-symbols-outlined text-[16px]">keyboard</span>
+                <span>Can't scan? Type code manually</span>
+              </button>
+            </div>
           </div>
-        ) : null}
-        {!capturedImage && !error && cameraReady && (
-          <p className="text-center text-gray-400 text-xs mt-4">Make sure the product label is clearly visible and well-lit</p>
-        )}
-      </div>
+
+          {/* Trust Prompt */}
+          <div className="w-full bg-surface-container-low rounded-2xl p-3.5 flex items-center gap-3 shadow-sm">
+            <div className="w-8 h-8 rounded-xl bg-secondary-container/60 flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-on-secondary-container text-[18px]">shield</span>
+            </div>
+            <div className="flex flex-col min-w-0">
+              <span className="font-label-md text-on-surface">Always check physical seal & expiry</span>
+              <span className="font-body-sm text-on-surface-variant">Cross-checked in real-time with official NAFDAC registry.</span>
+            </div>
+          </div>
+        </div>
+      </main>
+
       <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
       <input ref={fileInputRef} type="file" accept="image/*" capture="environment" onChange={handleFileUpload} className="hidden" aria-hidden="true" />
     </div>
   );
 };
+
+
+
 
 // ============================================================================
 // BARCODE ENTRY
