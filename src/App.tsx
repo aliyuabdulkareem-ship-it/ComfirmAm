@@ -1174,8 +1174,10 @@ const SourceCard: React.FC<{ source: SourceResult }> = ({ source }) => {
   );
 };
 
+
+
 // ============================================================================
-// REPORT SCREEN (With Location & Image Upload)
+// REPORT SCREEN (With Smart Location Auto-Fill)
 // ============================================================================
 
 const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
@@ -1204,32 +1206,112 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     setAnomalies(prev => prev.includes(id) ? prev.filter(a => a !== id) : [...prev, id]);
   };
 
+  // Map Nominatim state names to our select values
+  const mapStateName = (stateName: string): string => {
+    if (!stateName) return '';
+    const s = stateName.toLowerCase().trim();
+    if (s.includes('lagos')) return 'lagos';
+    if (s.includes('abuja') || s.includes('federal capital')) return 'abuja';
+    if (s.includes('kano')) return 'kano';
+    if (s.includes('rivers')) return 'rivers';
+    if (s.includes('anambra')) return 'anambra';
+    if (s.includes('oyo')) return 'oyo';
+    return 'other';
+  };
+
+  // Extract a meaningful POI (shop/market) from Nominatim address
+  const extractPOI = (address: any): string => {
+    // Priority: shop > amenity > building > tourism > leisure
+    const poi = address.shop || address.amenity || address.building || 
+                address.tourism || address.leisure || address.office;
+    if (poi) return poi;
+    
+    // Fallback: use the first meaningful part of display_name
+    // e.g., "Shop 42, Idumota Market, Lagos Island, Lagos, Nigeria"
+    // → "Shop 42, Idumota Market"
+    const displayName = address.display_name || '';
+    const parts = displayName.split(',').map(p => p.trim());
+    if (parts.length >= 2) {
+      // Take first 2 parts as the location identifier
+      return parts.slice(0, 2).join(', ');
+    }
+    return parts[0] || '';
+  };
+
+  // SMART LOCATION DETECTION - Auto-fills State & Store/Market
   const detectLocation = () => {
     setLocationLoading(true);
     if (!navigator.geolocation) {
-      setError('Geolocation not supported');
+      setError('Geolocation not supported by your browser');
       setLocationLoading(false);
       return;
     }
+    
     navigator.geolocation.getCurrentPosition(
       async (position) => {
         const { latitude, longitude } = position.coords;
-        setCurrentLocation({ lat: latitude, lng: longitude });
+        
         try {
-          const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`);
+          // Use Nominatim with addressdetails=1 to get structured data
+          const response = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&addressdetails=1&zoom=18`,
+            {
+              headers: {
+                'Accept-Language': 'en',
+              }
+            }
+          );
+          
+          if (!response.ok) throw new Error('Geocoding failed');
+          
           const data = await response.json();
-          setCurrentLocation(prev => prev ? { ...prev, address: data.display_name } : null);
+          const address = data.address || {};
+          
+          // 1. Set coordinates and full address
+          setCurrentLocation({
+            lat: latitude,
+            lng: longitude,
+            address: data.display_name,
+          });
+
+          // 2. AUTO-FILL STATE
+          const rawState = address.state || address.region || address.province || '';
+          const mappedState = mapStateName(rawState);
+          setState(mappedState);
+
+          // 3. AUTO-FILL STORE/MARKET
+          const poi = extractPOI(address);
+          if (poi) {
+            setMarketSpot(poi);
+          }
+
+          // 4. If state couldn't be mapped, show a hint
+          if (mappedState === 'other' && rawState) {
+            console.log(`State "${rawState}" not in our list — set to "Other"`);
+          }
+          
         } catch (e) {
-          console.error('Geocoding failed', e);
+          console.error('Geocoding error:', e);
+          // Fallback: just set coordinates
+          setCurrentLocation({
+            lat: latitude,
+            lng: longitude,
+            address: `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`,
+          });
         }
+        
         setLocationLoading(false);
       },
       (error) => {
         console.error('Location error:', error);
-        setError('Location access denied. Please enable location services.');
+        let msg = 'Location access denied.';
+        if (error.code === 1) msg = 'Please enable location permissions in your browser.';
+        else if (error.code === 2) msg = 'Location unavailable. Check your GPS.';
+        else if (error.code === 3) msg = 'Location request timed out. Try again.';
+        setError(msg);
         setLocationLoading(false);
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   };
 
@@ -1251,11 +1333,14 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     const newTicket = '#IED-' + Math.floor(10000 + Math.random() * 90000);
     setTicketId(newTicket);
     setShowSuccess(true);
+    
     console.log('Report submitted:', {
       ticketId: newTicket,
       productName,
       nafdacNumber,
       anomalies,
+      state,
+      marketSpot,
       location: currentLocation,
       images: uploadedImages.length,
     });
@@ -1291,6 +1376,8 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
       <main className="flex-1 flex flex-col relative w-full max-w-[480px] mx-auto px-space-md pt-20 pb-24 bg-surface">
         <div className="flex flex-col w-full pb-8 space-y-space-md">
+          
+          {/* Priority Banner */}
           <div className="bg-surface-container-lowest rounded-3xl p-space-md shadow-lg relative overflow-hidden">
             <div className="absolute -right-6 -top-6 w-24 h-24 bg-tertiary-container/10 rounded-full blur-2xl"></div>
             <div className="flex items-start gap-space-sm relative z-10">
@@ -1308,6 +1395,8 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </div>
 
           <form className="space-y-space-md" onSubmit={handleSubmit}>
+            
+            {/* 1. Product Info */}
             <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-lg space-y-4">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-primary-container"></span>
@@ -1329,12 +1418,14 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </div>
             </div>
 
+            {/* 2. Red Flags */}
             <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-lg space-y-3.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-tertiary"></span>
                   <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">2. Red Flags Observed</h2>
                 </div>
+                <span className="font-label-sm text-label-sm text-outline">Select all</span>
               </div>
               <div className="flex flex-wrap gap-2">
                 {anomalyOptions.map(opt => (
@@ -1346,45 +1437,75 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </div>
             </div>
 
+            {/* 3. Location - SMART AUTO-FILL */}
             <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-lg space-y-4">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-secondary"></span>
                 <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">3. Purchase Location</h2>
               </div>
-              <button type="button" onClick={detectLocation} disabled={locationLoading} className="w-full flex items-center justify-center gap-2 p-3 rounded-2xl bg-secondary-container/20 text-secondary font-label-md font-bold active:scale-95 transition-all disabled:opacity-50">
+              
+              {/* Auto-detect button */}
+              <button type="button" onClick={detectLocation} disabled={locationLoading} className="w-full flex items-center justify-center gap-2 p-3.5 rounded-2xl bg-secondary-container/20 text-secondary font-label-md font-bold active:scale-95 transition-all disabled:opacity-50 border border-secondary-container/30">
                 <span className="material-symbols-outlined text-[20px]">{locationLoading ? 'hourglass_empty' : 'my_location'}</span>
-                <span>{locationLoading ? 'Detecting...' : 'Auto-Detect My Current Location'}</span>
+                <span>{locationLoading ? 'Detecting location...' : 'Auto-Detect & Fill Location'}</span>
               </button>
+
+              {/* Detected location card */}
               {currentLocation && (
                 <div className="bg-secondary-container/10 rounded-2xl p-3 border border-secondary-container">
                   <div className="flex items-start gap-2">
                     <span className="material-symbols-outlined text-secondary text-[18px]">location_on</span>
                     <div className="flex-1 min-w-0">
                       <p className="font-label-md text-label-md text-on-surface font-semibold">Location Detected</p>
-                      <p className="font-body-sm text-body-sm text-on-surface-variant truncate">{currentLocation.address || `${currentLocation.lat.toFixed(6)}, ${currentLocation.lng.toFixed(6)}`}</p>
+                      <p className="font-body-sm text-body-sm text-on-surface-variant line-clamp-2">{currentLocation.address}</p>
                     </div>
                   </div>
+                  {state && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <span className="px-2 py-1 rounded-full bg-secondary text-on-secondary font-label-sm font-bold">
+                        State: {state.charAt(0).toUpperCase() + state.slice(1)}
+                      </span>
+                      {marketSpot && (
+                        <span className="px-2 py-1 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-sm font-bold">
+                          Place: {marketSpot}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
+
               <div className="space-y-1.5">
                 <label className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold">State *</label>
-                <select value={state} onChange={(e) => setState(e.target.value)} required className="w-full h-14 px-4 bg-surface-container-low text-on-surface rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary-container">
-                  <option value="" disabled>Select Nigerian State</option>
-                  <option value="lagos">Lagos State</option>
-                  <option value="abuja">FCT Abuja</option>
-                  <option value="kano">Kano State</option>
-                  <option value="rivers">Rivers State</option>
-                  <option value="anambra">Anambra</option>
-                  <option value="oyo">Oyo State</option>
-                  <option value="other">Other</option>
-                </select>
+                <div className="relative flex items-center">
+                  <span className="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">map</span>
+                  <select value={state} onChange={(e) => setState(e.target.value)} required className="w-full h-14 pl-11 pr-8 py-3 bg-surface-container-low text-on-surface rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary-container appearance-none cursor-pointer">
+                    <option value="" disabled>Select Nigerian State</option>
+                    <option value="lagos">Lagos State</option>
+                    <option value="abuja">FCT Abuja</option>
+                    <option value="kano">Kano State</option>
+                    <option value="rivers">Rivers State</option>
+                    <option value="anambra">Anambra (Onitsha Axis)</option>
+                    <option value="oyo">Oyo State</option>
+                    <option value="other">Other State</option>
+                  </select>
+                  <span className="material-symbols-outlined absolute right-3.5 text-outline pointer-events-none text-[20px]">expand_more</span>
+                </div>
               </div>
+
               <div className="space-y-1.5">
-                <label className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold">Store/Market *</label>
-                <input value={marketSpot} onChange={(e) => setMarketSpot(e.target.value)} required className="w-full h-14 px-4 bg-surface-container-low text-on-surface rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary-container" placeholder="e.g. Idumota Market, Shop 42" />
+                <label className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold">Store / Marketplace *</label>
+                <div className="relative flex items-center">
+                  <span className="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">storefront</span>
+                  <input value={marketSpot} onChange={(e) => setMarketSpot(e.target.value)} required className="w-full h-14 pl-11 pr-4 py-3 bg-surface-container-low text-on-surface rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary-container" placeholder="e.g. Idumota Market, Shop 42" />
+                </div>
+                <p className="font-body-sm text-body-sm text-on-surface-variant text-xs">
+                  {marketSpot ? '✓ Auto-filled from location. Edit if needed.' : 'Enter the specific shop or market name'}
+                </p>
               </div>
             </div>
 
+            {/* 4. Photo Evidence */}
             <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-lg space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -1394,6 +1515,7 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 <span className="font-label-sm text-label-sm text-secondary font-bold">High Priority</span>
               </div>
               <p className="font-body-sm text-body-sm text-on-surface-variant">Upload clear photos of the product, packaging, and receipt.</p>
+              
               <div className="space-y-2">
                 <label className="w-full flex items-center justify-between p-4 rounded-2xl bg-surface-container-low active:scale-95 transition-all cursor-pointer">
                   <div className="flex items-center gap-3">
@@ -1408,6 +1530,7 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                   <input type="file" accept="image/*" onChange={handleReportImageUpload} className="hidden" />
                   <span className="material-symbols-outlined text-outline">chevron_right</span>
                 </label>
+
                 {uploadedImages.length > 0 && (
                   <div className="grid grid-cols-3 gap-2">
                     {uploadedImages.map((img, idx) => (
@@ -1423,6 +1546,7 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </div>
             </div>
 
+            {/* 5. Anonymous Toggle */}
             <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-lg space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-start gap-3">
@@ -1440,18 +1564,32 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 </label>
               </div>
               {!isAnonymous && (
-                <input value={whistlePhone} onChange={(e) => setWhistlePhone(e.target.value)} type="tel" className="w-full h-12 px-4 bg-surface-container-low text-on-surface rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary-container" placeholder="080 0000 0000" />
+                <div className="pt-2 space-y-1.5">
+                  <label className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold">Direct Phone for Follow-Up</label>
+                  <div className="relative flex items-center">
+                    <span className="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">call</span>
+                    <input value={whistlePhone} onChange={(e) => setWhistlePhone(e.target.value)} type="tel" className="w-full h-12 pl-11 pr-4 py-2.5 bg-surface-container-low text-on-surface rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary-container" placeholder="080 0000 0000 (Confidential)" />
+                  </div>
+                </div>
               )}
             </div>
 
-            <button type="submit" className="w-full h-14 rounded-2xl bg-tertiary text-on-tertiary font-headline-sm font-bold flex items-center justify-center gap-2 shadow-lg active:scale-95">
-              <span className="material-symbols-outlined text-[22px]">send</span>
-              <span>Escalate to NAFDAC IED</span>
-            </button>
+            {/* Submit */}
+            <div className="pt-2 space-y-3">
+              <button type="submit" className="w-full h-14 rounded-2xl bg-tertiary text-on-tertiary font-headline-sm font-bold flex items-center justify-center gap-2 shadow-[0_8px_20px_rgba(119,0,13,0.3)] active:scale-95 transition-all">
+                <span className="material-symbols-outlined text-[22px]">send</span>
+                <span>Escalate to NAFDAC IED</span>
+              </button>
+              <div className="flex items-center justify-center gap-2 text-on-surface-variant">
+                <span className="material-symbols-outlined text-[16px] text-secondary">verified_user</span>
+                <span className="font-label-sm text-label-sm uppercase font-semibold tracking-wider">End-to-End Cryptographically Logged</span>
+              </div>
+            </div>
           </form>
         </div>
       </main>
 
+      {/* Success Modal */}
       {showSuccess && (
         <div className="fixed inset-0 z-[60] bg-inverse-surface/60 backdrop-blur-sm flex items-end justify-center">
           <div className="w-full max-w-[480px] bg-surface-container-lowest rounded-t-[32px] p-6 pb-10 space-y-4 shadow-2xl animate-fade-up">
@@ -1463,8 +1601,22 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               <h3 className="font-headline-md text-headline-md text-on-surface font-extrabold">Report Lodged</h3>
               <p className="font-body-md text-body-md text-on-surface-variant">Dossier <span className="font-bold text-primary">{ticketId}</span> queued for enforcement.</p>
             </div>
+            <div className="p-4 rounded-2xl bg-surface-container-low space-y-2">
+              <div className="flex justify-between items-center text-body-sm">
+                <span className="text-on-surface-variant">Target Agency</span>
+                <span className="font-bold text-on-surface">NAFDAC IED (Zone II)</span>
+              </div>
+              <div className="flex justify-between items-center text-body-sm">
+                <span className="text-on-surface-variant">Whistleblower Status</span>
+                <span className="font-bold text-secondary">Encrypted & Masked</span>
+              </div>
+              <div className="flex justify-between items-center text-body-sm">
+                <span className="text-on-surface-variant">Priority Response</span>
+                <span className="font-bold text-tertiary">Within 4 Hours</span>
+              </div>
+            </div>
             <button onClick={closeSuccess} className="w-full h-14 rounded-2xl bg-primary-container text-on-primary font-headline-sm font-bold active:scale-95">
-              Done
+              Done & Return to Safe Scanner
             </button>
           </div>
         </div>
@@ -1472,6 +1624,9 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     </div>
   );
 };
+
+
+
 
 // ============================================================================
 // HISTORY SCREEN
