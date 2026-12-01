@@ -1,6 +1,6 @@
 /**
- * ConfirmAm v3.1 - Complete Stitch Design
- * With Sign In, Sign Up, and Profile pages
+ * ConfirmAm v3.2 - Supabase Auth Integration
+ * Multi-Source Counterfeit Product Detection
  */
 
 import React, { useRef, useState, useCallback, useEffect } from 'react';
@@ -19,6 +19,7 @@ import {
   VerificationStatus
 } from './services/verificationEngine';
 import { extractFromImage } from './services/ocrService';
+import { supabase, getProfile, updateProfile, saveVerification, getHistory } from './lib/supabase';
 
 type AppScreen = 'home' | 'camera' | 'processing' | 'results' | 'manual' | 'barcode' | 'report' | 'history' | 'signin' | 'signup' | 'profile';
 type ProcessingStage = 'analyzing' | 'extracting' | 'verifying' | 'completing';
@@ -39,6 +40,7 @@ interface HistoryItem {
 }
 
 interface UserProfile {
+  id?: string;
   fullName: string;
   phone: string;
   email: string;
@@ -129,7 +131,7 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
               <span className="font-label-sm text-label-sm text-on-surface-variant">Validated against counterfeit batches</span>
             </div>
           </div>
-          <span className="font-label-sm text-label-sm font-bold text-secondary bg-surface-container-lowest px-2.5 py-1 rounded-full shadow-sm">Live v3.1</span>
+          <span className="font-label-sm text-label-sm font-bold text-secondary bg-surface-container-lowest px-2.5 py-1 rounded-full shadow-sm">Live v3.2</span>
         </div>
       </section>
 
@@ -291,7 +293,7 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
 };
 
 // ============================================================================
-// CAMERA CAPTURE
+// CAMERA CAPTURE (With Gemini AI Vision)
 // ============================================================================
 
 const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack: () => void }> = ({ onCapture, onBack }) => {
@@ -1059,6 +1061,7 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [currentLocation, setCurrentLocation] = useState<{ lat: number; lng: number; address?: string } | null>(null);
   const [locationLoading, setLocationLoading] = useState(false);
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   const anomalyOptions = [
     { id: 'faded', icon: 'visibility_off', label: 'Faded packaging' },
@@ -1138,11 +1141,36 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     reader.readAsDataURL(file);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const newTicket = '#IED-' + Math.floor(10000 + Math.random() * 90000);
-    setTicketId(newTicket);
-    setShowSuccess(true);
+    
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      
+      const reportData = {
+        ticket_id: newTicket,
+        product_name: productName,
+        nafdac_number: nafdacNumber || null,
+        anomalies: anomalies.length > 0 ? anomalies : null,
+        state: state || null,
+        market_spot: marketSpot || null,
+        location_lat: currentLocation?.lat || null,
+        location_lng: currentLocation?.lng || null,
+        location_address: currentLocation?.address || null,
+        is_anonymous: isAnonymous,
+        whistle_phone: isAnonymous ? null : whistlePhone || null,
+      };
+
+      const { error } = await supabase.from('reports').insert([reportData]);
+      if (error) throw error;
+
+      setTicketId(newTicket);
+      setShowSuccess(true);
+    } catch (err: any) {
+      console.error('Report submission error:', err);
+      setError('Failed to submit report. Please try again.');
+    }
   };
 
   const closeSuccess = () => {
@@ -1185,6 +1213,13 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </div>
             </div>
           </div>
+
+          {error && (
+            <div className="bg-error-container text-on-error-container px-3 py-2 rounded-xl flex items-center gap-2">
+              <span className="material-symbols-outlined text-[18px]">error</span>
+              <span className="font-body-sm text-body-sm">{error}</span>
+            </div>
+          )}
 
           <form className="space-y-space-md" onSubmit={handleSubmit}>
             <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-lg space-y-4">
@@ -1375,7 +1410,7 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 };
 
 // ============================================================================
-// HISTORY SCREEN
+// HISTORY SCREEN (Supabase-powered)
 // ============================================================================
 
 interface HistoryScreenProps {
@@ -1383,22 +1418,49 @@ interface HistoryScreenProps {
 }
 
 const HistoryScreen: React.FC<HistoryScreenProps> = ({ onVerify }) => {
-  const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [history, setHistory] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const saved = localStorage.getItem('confirmam_history');
-    if (saved) { try { setHistory(JSON.parse(saved)); } catch (e) { console.error('Failed to parse history', e); } }
+    loadHistory();
   }, []);
 
-  const clearHistory = () => {
-    if (window.confirm('Are you sure you want to clear all verification history?')) {
-      localStorage.removeItem('confirmam_history');
-      setHistory([]);
+  const loadHistory = async () => {
+    setLoading(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        const records = await getHistory(user.id);
+        setHistory(records);
+      } else {
+        // Fallback to localStorage for non-logged-in users
+        const saved = localStorage.getItem('confirmam_history');
+        if (saved) setHistory(JSON.parse(saved));
+      }
+    } catch (err) {
+      console.error('Failed to load history:', err);
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handleReVerify = (item: HistoryItem) => {
-    const input: VerificationInput = item.inputType === 'nafdac' ? { nafdacNumber: item.input } : { barcode: item.input };
+  const clearHistory = async () => {
+    if (!window.confirm('Are you sure you want to clear all verification history?')) return;
+    
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        await supabase.from('verification_history').delete().eq('user_id', user.id);
+      }
+      localStorage.removeItem('confirmam_history');
+      setHistory([]);
+    } catch (err) {
+      console.error('Failed to clear history:', err);
+    }
+  };
+
+  const handleReVerify = (item: any) => {
+    const input: VerificationInput = item.input_type === 'nafdac' ? { nafdacNumber: item.input } : { barcode: item.input };
     onVerify(input);
   };
 
@@ -1416,12 +1478,21 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({ onVerify }) => {
     return date.toLocaleDateString('en-NG', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
 
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center flex-1 py-12">
+        <div className="w-12 h-12 border-4 border-primary/30 border-t-primary rounded-full animate-spin"></div>
+        <p className="mt-4 text-on-surface-variant">Loading history...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col w-full pb-6 min-h-[calc(100vh-8rem)]">
       <div className="flex items-center justify-between mb-4 px-1">
         <div>
           <h1 className="font-headline-lg text-headline-lg text-on-surface font-bold">Verification History</h1>
-          <p className="font-body-sm text-body-sm text-on-surface-variant">Your recent product checks</p>
+          <p className="font-body-sm text-body-sm text-on-surface-variant">{history.length} recent product checks</p>
         </div>
         {history.length > 0 && (
           <button onClick={clearHistory} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-tertiary-fixed text-tertiary font-label-md text-label-md font-bold active:scale-95 transition-transform">
@@ -1448,11 +1519,11 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({ onVerify }) => {
                   <span className={`material-symbols-outlined text-[24px] ${status.color}`} style={{ fontVariationSettings: "'FILL' 1" }}>{status.name}</span>
                 </div>
                 <div className="flex-1 min-w-0">
-                  <h4 className="font-label-lg text-label-lg text-on-surface font-bold truncate">{item.productName || 'Unknown Product'}</h4>
+                  <h4 className="font-label-lg text-label-lg text-on-surface font-bold truncate">{item.product_name || 'Unknown Product'}</h4>
                   <div className="flex items-center gap-2 mt-0.5">
-                    <span className="font-body-sm text-body-sm text-on-surface-variant truncate">{item.inputType === 'nafdac' ? 'NAFDAC' : 'Barcode'}: {item.input}</span>
+                    <span className="font-body-sm text-body-sm text-on-surface-variant truncate">{item.input_type === 'nafdac' ? 'NAFDAC' : 'Barcode'}: {item.input}</span>
                   </div>
-                  <span className="font-label-sm text-label-sm text-outline block mt-1">{formatDate(item.timestamp)}</span>
+                  <span className="font-label-sm text-label-sm text-outline block mt-1">{formatDate(item.created_at)}</span>
                 </div>
                 <div className="shrink-0"><span className="material-symbols-outlined text-[20px] text-outline">chevron_right</span></div>
               </div>
@@ -1465,68 +1536,146 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({ onVerify }) => {
 };
 
 // ============================================================================
-// SIGN IN SCREEN
+// SIGN IN SCREEN (Supabase Auth)
 // ============================================================================
 
 interface SignInScreenProps {
-  onSignIn: (profile: UserProfile) => void;
+  onSignIn: () => void;
   onGoToSignUp: () => void;
   onBack: () => void;
 }
 
 const SignInScreen: React.FC<SignInScreenProps> = ({ onSignIn, onGoToSignUp, onBack }) => {
-  const [method, setMethod] = useState<'phone' | 'email'>('phone');
+  const [method, setMethod] = useState<'phone' | 'email'>('email');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [otpSent, setOtpSent] = useState(false);
+  const [otp, setOtp] = useState('');
 
-  const handleLogin = () => {
+  const handleEmailLogin = async () => {
     setError(null);
-    if (method === 'phone' && !phone.trim()) { setError('Please enter your phone number'); return; }
-    if (method === 'email' && !email.trim()) { setError('Please enter your email'); return; }
-    if (!password.trim()) { setError('Please enter your password'); return; }
-    if (password.length < 6) { setError('Password must be at least 6 characters'); return; }
+    if (!email.trim() || !email.includes('@')) { setError('Please enter a valid email'); return; }
+    if (!password.trim() || password.length < 6) { setError('Password must be at least 6 characters'); return; }
 
     setLoading(true);
-    setTimeout(() => {
-      const mockProfile: UserProfile = {
-        fullName: method === 'phone' ? `User ${phone.slice(-4)}` : email.split('@')[0],
-        phone: method === 'phone' ? `+234 ${phone}` : '+234 803 ••• 4912',
-        email: method === 'email' ? email : 'user@confirmam.ng',
-        state: 'Lagos',
-        role: 'consumer',
-        scansVerified: 42,
-        fakesCaught: 3,
-        recallAlertsEnabled: true,
-        biometricEnabled: true,
-      };
-      localStorage.setItem('confirmam_user', JSON.stringify(mockProfile));
-      onSignIn(mockProfile);
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+
+      if (error) throw error;
+      if (data.user) onSignIn();
+    } catch (err: any) {
+      console.error('Sign in error:', err);
+      const msg = err.message || 'Sign in failed';
+      if (msg.includes('Invalid login credentials')) {
+        setError('Invalid email or password. Please try again.');
+      } else if (msg.includes('Email not confirmed')) {
+        setError('Please check your email and confirm your account first.');
+      } else {
+        setError(msg);
+      }
+    } finally {
       setLoading(false);
-    }, 1200);
+    }
   };
 
-  const triggerBiometric = () => {
+  const handlePhoneLogin = async () => {
+    setError(null);
+    const cleanPhone = phone.replace(/\s/g, '');
+    if (!cleanPhone || cleanPhone.length < 10) { setError('Please enter a valid phone number'); return; }
+    if (!password.trim()) { setError('Please enter your password'); return; }
+
     setLoading(true);
-    setTimeout(() => {
-      const mockProfile: UserProfile = {
-        fullName: 'Chidubem Okafor',
-        phone: '+234 803 ••• 4912',
-        email: 'chidubem.o@gmail.com',
-        state: 'Lagos',
-        role: 'consumer',
-        scansVerified: 42,
-        fakesCaught: 3,
-        recallAlertsEnabled: true,
-        biometricEnabled: true,
-      };
-      localStorage.setItem('confirmam_user', JSON.stringify(mockProfile));
-      onSignIn(mockProfile);
+    try {
+      const fullPhone = cleanPhone.startsWith('+234') ? cleanPhone : `+234${cleanPhone}`;
+      const { data, error } = await supabase.auth.signInWithPassword({
+        phone: fullPhone,
+        password,
+      });
+
+      if (error) throw error;
+      if (data.user) onSignIn();
+    } catch (err: any) {
+      setError(err.message || 'Phone sign in failed');
+    } finally {
       setLoading(false);
-    }, 1500);
+    }
+  };
+
+  const handleSendOTP = async () => {
+    setError(null);
+    const cleanPhone = phone.replace(/\s/g, '');
+    if (!cleanPhone || cleanPhone.length < 10) { setError('Please enter a valid phone number'); return; }
+
+    setLoading(true);
+    try {
+      const fullPhone = cleanPhone.startsWith('+234') ? cleanPhone : `+234${cleanPhone}`;
+      const { error } = await supabase.auth.signInWithOtp({
+        phone: fullPhone,
+      });
+
+      if (error) throw error;
+      setOtpSent(true);
+    } catch (err: any) {
+      setError(err.message || 'Failed to send OTP');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOTP = async () => {
+    setError(null);
+    if (!otp || otp.length < 6) { setError('Please enter the 6-digit OTP'); return; }
+
+    setLoading(true);
+    try {
+      const cleanPhone = phone.replace(/\s/g, '');
+      const fullPhone = cleanPhone.startsWith('+234') ? cleanPhone : `+234${cleanPhone}`;
+      const { data, error } = await supabase.auth.verifyOtp({
+        phone: fullPhone,
+        token: otp,
+        type: 'sms',
+      });
+
+      if (error) throw error;
+      if (data.user) onSignIn();
+    } catch (err: any) {
+      setError(err.message || 'Invalid OTP');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: window.location.origin },
+      });
+      if (error) throw error;
+    } catch (err: any) {
+      setError(err.message || 'Google login failed');
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (otpSent) {
+      handleVerifyOTP();
+    } else if (method === 'email') {
+      handleEmailLogin();
+    } else {
+      handlePhoneLogin();
+    }
   };
 
   return (
@@ -1539,9 +1688,7 @@ const SignInScreen: React.FC<SignInScreenProps> = ({ onSignIn, onGoToSignUp, onB
             </button>
             <h1 className="font-headline-sm text-headline-sm text-on-surface truncate">Sign In</h1>
           </div>
-          <div className="flex items-center gap-space-xs">
-            <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm uppercase font-bold tracking-wider">Secure</span>
-          </div>
+          <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm uppercase font-bold tracking-wider">Secure</span>
         </div>
       </header>
 
@@ -1571,17 +1718,28 @@ const SignInScreen: React.FC<SignInScreenProps> = ({ onSignIn, onGoToSignUp, onB
           </div>
 
           <div className="relative bg-surface-container-lowest rounded-3xl p-5 shadow-sm space-y-5">
-            <div className="p-1 rounded-2xl bg-surface-container-low flex items-center gap-1">
-              <button onClick={() => setMethod('phone')} className={`flex-1 py-2.5 rounded-xl font-label-lg text-label-lg font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 ${method === 'phone' ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}>
-                <span className="material-symbols-outlined text-[18px]">smartphone</span><span>Phone Number</span>
-              </button>
-              <button onClick={() => setMethod('email')} className={`flex-1 py-2.5 rounded-xl font-label-lg text-label-lg font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 ${method === 'email' ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}>
-                <span className="material-symbols-outlined text-[18px]">mail</span><span>Email Address</span>
-              </button>
-            </div>
+            {!otpSent && (
+              <div className="p-1 rounded-2xl bg-surface-container-low flex items-center gap-1">
+                <button type="button" onClick={() => setMethod('phone')} className={`flex-1 py-2.5 rounded-xl font-label-lg text-label-lg font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 ${method === 'phone' ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}>
+                  <span className="material-symbols-outlined text-[18px]">smartphone</span><span>Phone</span>
+                </button>
+                <button type="button" onClick={() => setMethod('email')} className={`flex-1 py-2.5 rounded-xl font-label-lg text-label-lg font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 ${method === 'email' ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}>
+                  <span className="material-symbols-outlined text-[18px]">mail</span><span>Email</span>
+                </button>
+              </div>
+            )}
 
-            <form className="space-y-3.5" onSubmit={(e) => { e.preventDefault(); handleLogin(); }}>
-              {method === 'phone' ? (
+            <form className="space-y-3.5" onSubmit={handleSubmit}>
+              {otpSent ? (
+                <div className="space-y-1.5">
+                  <label className="block font-label-md text-label-md text-on-surface-variant font-medium">Enter 6-digit OTP</label>
+                  <div className="relative flex items-center rounded-2xl bg-surface-container-low focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container transition-all">
+                    <span className="pl-3.5 text-outline material-symbols-outlined text-[20px]">sms</span>
+                    <input value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} className="w-full bg-transparent px-3 py-3.5 font-body-lg text-body-lg text-on-surface placeholder:text-outline outline-none tracking-widest text-center" inputMode="numeric" placeholder="• • • • • •" maxLength={6} />
+                  </div>
+                  <button type="button" onClick={() => { setOtpSent(false); setOtp(''); }} className="font-label-sm text-label-sm text-primary font-semibold hover:underline">← Use different number</button>
+                </div>
+              ) : method === 'phone' ? (
                 <div className="space-y-1.5">
                   <label className="block font-label-md text-label-md text-on-surface-variant font-medium">Mobile Number</label>
                   <div className="relative flex items-center rounded-2xl bg-surface-container-low focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container transition-all">
@@ -1596,30 +1754,41 @@ const SignInScreen: React.FC<SignInScreenProps> = ({ onSignIn, onGoToSignUp, onB
                     <div className="w-px h-6 bg-outline-variant/60 my-auto"></div>
                     <input value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} className="w-full bg-transparent px-3 py-3.5 font-body-lg text-body-lg text-on-surface placeholder:text-outline outline-none" inputMode="numeric" placeholder="801 234 5678" />
                   </div>
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <label className="block font-label-md text-label-md text-on-surface-variant font-medium">Email Address</label>
-                  <div className="relative flex items-center rounded-2xl bg-surface-container-low focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container transition-all">
-                    <span className="pl-3.5 text-outline material-symbols-outlined text-[20px]">mail</span>
-                    <input value={email} onChange={(e) => setEmail(e.target.value)} className="w-full bg-transparent px-3 py-3.5 font-body-lg text-body-lg text-on-surface placeholder:text-outline outline-none" placeholder="amina.adebayo@gmail.com" type="email" />
+                  <div className="space-y-1.5">
+                    <label className="block font-label-md text-label-md text-on-surface-variant font-medium">Password</label>
+                    <div className="relative flex items-center rounded-2xl bg-surface-container-low focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container transition-all">
+                      <span className="pl-3.5 text-outline material-symbols-outlined text-[20px]">lock</span>
+                      <input value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? 'text' : 'password'} className="w-full bg-transparent px-3 py-3.5 font-body-lg text-body-lg text-on-surface placeholder:text-outline outline-none" placeholder="Enter your password" />
+                      <button type="button" onClick={() => setShowPassword(!showPassword)} className="px-3.5 py-2 text-outline hover:text-on-surface">
+                        <span className="material-symbols-outlined text-[20px]">{showPassword ? 'visibility_off' : 'visibility'}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    <label className="block font-label-md text-label-md text-on-surface-variant font-medium">Email Address</label>
+                    <div className="relative flex items-center rounded-2xl bg-surface-container-low focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container transition-all">
+                      <span className="pl-3.5 text-outline material-symbols-outlined text-[20px]">mail</span>
+                      <input value={email} onChange={(e) => setEmail(e.target.value)} className="w-full bg-transparent px-3 py-3.5 font-body-lg text-body-lg text-on-surface placeholder:text-outline outline-none" placeholder="amina.adebayo@gmail.com" type="email" />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="block font-label-md text-label-md text-on-surface-variant font-medium">Password</label>
+                      <button type="button" className="font-label-md text-label-md text-primary font-semibold hover:underline">Forgot Password?</button>
+                    </div>
+                    <div className="relative flex items-center rounded-2xl bg-surface-container-low focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container transition-all">
+                      <span className="pl-3.5 text-outline material-symbols-outlined text-[20px]">lock</span>
+                      <input value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? 'text' : 'password'} className="w-full bg-transparent px-3 py-3.5 font-body-lg text-body-lg text-on-surface placeholder:text-outline outline-none" placeholder="Enter your secure password" />
+                      <button type="button" onClick={() => setShowPassword(!showPassword)} className="px-3.5 py-2 text-outline hover:text-on-surface">
+                        <span className="material-symbols-outlined text-[20px]">{showPassword ? 'visibility_off' : 'visibility'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </>
               )}
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="block font-label-md text-label-md text-on-surface-variant font-medium">Password</label>
-                  <button type="button" className="font-label-md text-label-md text-primary font-semibold hover:underline">Forgot Password?</button>
-                </div>
-                <div className="relative flex items-center rounded-2xl bg-surface-container-low focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container transition-all">
-                  <span className="pl-3.5 text-outline material-symbols-outlined text-[20px]">lock</span>
-                  <input value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? 'text' : 'password'} className="w-full bg-transparent px-3 py-3.5 font-body-lg text-body-lg text-on-surface placeholder:text-outline outline-none" placeholder="Enter your secure password" />
-                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="px-3.5 py-2 text-outline hover:text-on-surface transition-colors flex items-center">
-                    <span className="material-symbols-outlined text-[20px]">{showPassword ? 'visibility_off' : 'visibility'}</span>
-                  </button>
-                </div>
-              </div>
 
               {error && (
                 <div className="bg-error-container text-on-error-container px-3 py-2 rounded-xl flex items-center gap-2">
@@ -1631,65 +1800,56 @@ const SignInScreen: React.FC<SignInScreenProps> = ({ onSignIn, onGoToSignUp, onB
               <div className="pt-2">
                 <button type="submit" disabled={loading} className="w-full py-4 px-6 rounded-2xl bg-primary-container hover:bg-primary active:scale-[0.98] text-on-primary font-headline-sm text-headline-sm shadow-md flex items-center justify-center gap-2 transition-all disabled:opacity-70">
                   {loading ? (
-                    <><span className="material-symbols-outlined text-[20px] animate-spin">progress_activity</span><span>Validating credentials...</span></>
+                    <><span className="material-symbols-outlined text-[20px] animate-spin">progress_activity</span><span>{otpSent ? 'Verifying OTP...' : 'Signing in...'}</span></>
                   ) : (
-                    <><span>Sign In</span><span className="material-symbols-outlined text-[20px]">arrow_forward</span></>
+                    <><span>{otpSent ? 'Verify OTP' : 'Sign In'}</span><span className="material-symbols-outlined text-[20px]">arrow_forward</span></>
                   )}
                 </button>
               </div>
             </form>
 
-            <button onClick={triggerBiometric} disabled={loading} className="w-full py-3 px-4 rounded-2xl bg-primary-fixed/60 hover:bg-primary-fixed active:scale-[0.98] text-on-primary-fixed flex items-center justify-center gap-2.5 transition-all disabled:opacity-70">
-              <span className="material-symbols-outlined text-[22px] text-primary" style={{ fontVariationSettings: "'FILL' 1" }}>fingerprint</span>
-              <span className="font-label-lg text-label-lg font-bold">Sign in with Face ID / Fingerprint</span>
-            </button>
-
-            <div className="relative flex items-center justify-center my-4">
-              <div className="w-full h-px bg-surface-container-high"></div>
-              <span className="absolute bg-surface-container-lowest px-3 font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Or continue with</span>
-            </div>
-
-            <div className="space-y-2.5">
-              <button className="w-full py-3 px-4 rounded-2xl bg-secondary/10 hover:bg-secondary/15 active:scale-[0.98] text-secondary flex items-center justify-between transition-all">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-8 h-8 rounded-xl bg-secondary flex items-center justify-center text-on-secondary shadow-xs">
-                    <span className="material-symbols-outlined text-[18px]">chat</span>
-                  </span>
-                  <span className="font-label-lg text-label-lg font-bold text-on-surface">Login with WhatsApp OTP</span>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-secondary text-on-secondary font-label-sm text-label-sm font-bold uppercase">Instant</span>
+            {!otpSent && method === 'phone' && (
+              <button type="button" onClick={handleSendOTP} disabled={loading || !phone} className="w-full py-3 px-4 rounded-2xl bg-primary-fixed/60 hover:bg-primary-fixed active:scale-[0.98] text-on-primary-fixed flex items-center justify-center gap-2.5 transition-all disabled:opacity-70">
+                <span className="material-symbols-outlined text-[22px] text-primary" style={{ fontVariationSettings: "'FILL' 1" }}>sms</span>
+                <span className="font-label-lg text-label-lg font-bold">Sign in with SMS OTP</span>
               </button>
+            )}
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <button className="py-3 px-3 rounded-2xl bg-surface-container-low hover:bg-surface-container active:scale-[0.98] flex items-center justify-center gap-2 transition-all">
-                  <svg className="w-4 h-4" viewBox="0 0 24 24">
-                    <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"></path>
-                    <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"></path>
-                    <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05"></path>
-                    <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" fill="#EA4335"></path>
-                  </svg>
-                  <span className="font-label-lg text-label-lg font-semibold text-on-surface">Google</span>
-                </button>
-                <button className="py-3 px-3 rounded-2xl bg-surface-container-low hover:bg-surface-container active:scale-[0.98] flex items-center justify-center gap-2 transition-all">
-                  <svg className="w-4 h-4 fill-current text-on-surface" viewBox="0 0 170 170">
-                    <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.16-1.9-14.42-6.08-3.69-3.04-7.66-7.85-11.91-14.43-6.19-9.59-11.04-20.76-14.56-33.51-3.52-12.75-5.28-24.3-5.28-34.66 0-14.54 3.75-26.68 11.26-36.42 7.51-9.74 17.07-14.77 28.69-15.09 4.35 0 9.29 1.15 14.81 3.44 5.52 2.29 9.38 3.5 11.58 3.63 1.74 0 5.86-1.3 12.37-3.9 6.51-2.6 11.97-3.69 16.38-3.26 12.19.98 21.84 5.43 28.94 13.36-10.66 6.42-15.89 15.34-15.68 26.76.22 9.03 3.65 16.59 10.3 22.68 6.64 6.09 14.54 9.57 23.68 10.44-2.18 6.53-4.8 13.1-7.87 19.72zM119.22 31.84c0-7.18 2.58-13.91 7.74-20.19 5.16-6.28 11.59-10.38 19.29-12.3 1.09 7.61-1.36 14.89-7.35 21.84-5.99 6.96-12.55 11.13-19.68 10.65z"></path>
-                  </svg>
-                  <span className="font-label-lg text-label-lg font-semibold text-on-surface">Apple</span>
-                </button>
-              </div>
-            </div>
+            {!otpSent && (
+              <>
+                <div className="relative flex items-center justify-center my-4">
+                  <div className="w-full h-px bg-surface-container-high"></div>
+                  <span className="absolute bg-surface-container-lowest px-3 font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Or continue with</span>
+                </div>
+
+                <div className="space-y-2.5">
+                  <button type="button" onClick={handleGoogleLogin} disabled={loading} className="w-full py-3 px-4 rounded-2xl bg-secondary/10 hover:bg-secondary/15 active:scale-[0.98] flex items-center justify-between transition-all disabled:opacity-70">
+                    <div className="flex items-center gap-2.5">
+                      <svg className="w-4 h-4" viewBox="0 0 24 24">
+                        <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"></path>
+                        <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"></path>
+                        <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05"></path>
+                        <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" fill="#EA4335"></path>
+                      </svg>
+                      <span className="font-label-lg text-label-lg font-bold text-on-surface">Continue with Google</span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-secondary text-on-secondary font-label-sm text-label-sm font-bold uppercase">Instant</span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="mt-6 text-center">
             <p className="font-body-md text-body-md text-on-surface-variant">
               Don't have an account?
-              <button onClick={onGoToSignUp} className="font-label-lg text-label-lg text-primary font-bold hover:underline ml-1">Sign Up</button>
+              <button type="button" onClick={onGoToSignUp} className="font-label-lg text-label-lg text-primary font-bold hover:underline ml-1">Sign Up</button>
             </p>
           </div>
 
           <div className="mt-6 mx-auto max-w-[360px] p-3 rounded-2xl bg-surface-container-low flex items-start gap-2.5">
             <span className="material-symbols-outlined text-[18px] text-secondary shrink-0 mt-0.5" style={{ fontVariationSettings: "'FILL' 1" }}>gpp_good</span>
-            <p className="font-label-sm text-label-sm text-on-surface-variant leading-relaxed">End-to-end encrypted with NDPR (Nigeria Data Protection Regulation) compliance. Your verification records remain private and secure.</p>
+            <p className="font-label-sm text-label-sm text-on-surface-variant leading-relaxed">End-to-end encrypted with NDPR (Nigeria Data Protection Regulation) compliance. Your data is secure.</p>
           </div>
         </div>
       </main>
@@ -1698,11 +1858,11 @@ const SignInScreen: React.FC<SignInScreenProps> = ({ onSignIn, onGoToSignUp, onB
 };
 
 // ============================================================================
-// SIGN UP SCREEN
+// SIGN UP SCREEN (Supabase Auth)
 // ============================================================================
 
 interface SignUpScreenProps {
-  onSignUp: (profile: UserProfile) => void;
+  onSignUp: () => void;
   onGoToSignIn: () => void;
   onBack: () => void;
 }
@@ -1718,12 +1878,14 @@ const SignUpScreen: React.FC<SignUpScreenProps> = ({ onSignUp, onGoToSignIn, onB
   const [smsAlerts, setSmsAlerts] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
 
   const hasMinLength = password.length >= 8;
   const hasNumber = /\d/.test(password);
   const hasSpecial = /[!@#$%^&*(),.?":{}|<>]/.test(password);
+  const isPasswordValid = hasMinLength && hasNumber && hasSpecial;
 
-  const RuleItem: React.FC<{ id: string; isValid: boolean; label: string }> = ({ isValid, label }) => (
+  const RuleItem: React.FC<{ isValid: boolean; label: string }> = ({ isValid, label }) => (
     <div className={`flex items-center gap-2 transition-colors duration-150 ${isValid ? 'text-secondary font-bold' : 'text-on-surface-variant'}`}>
       <span className="material-symbols-outlined text-[16px]" style={{ fontVariationSettings: isValid ? "'FILL' 1" : "'FILL' 0" }}>
         {isValid ? 'check_circle' : 'radio_button_unchecked'}
@@ -1732,32 +1894,88 @@ const SignUpScreen: React.FC<SignUpScreenProps> = ({ onSignUp, onGoToSignIn, onB
     </div>
   );
 
-  const handleRegistration = () => {
+  const handleGoogleSignUp = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: window.location.origin },
+      });
+      if (error) throw error;
+    } catch (err: any) {
+      setError(err.message || 'Google sign up failed');
+      setLoading(false);
+    }
+  };
+
+  const handleRegistration = async () => {
     setError(null);
     if (!fullName.trim()) { setError('Please enter your full name'); return; }
     if (!phone.trim() || phone.length < 10) { setError('Please enter a valid phone number'); return; }
     if (!email.trim() || !email.includes('@')) { setError('Please enter a valid email'); return; }
     if (!state) { setError('Please select your state'); return; }
-    if (!hasMinLength || !hasNumber || !hasSpecial) { setError('Password does not meet requirements'); return; }
+    if (!isPasswordValid) { setError('Password does not meet requirements'); return; }
 
     setLoading(true);
-    setTimeout(() => {
-      const newProfile: UserProfile = {
-        fullName,
-        phone: `+234 ${phone}`,
-        email,
-        state,
-        role,
-        scansVerified: 0,
-        fakesCaught: 0,
-        recallAlertsEnabled: smsAlerts,
-        biometricEnabled: false,
-      };
-      localStorage.setItem('confirmam_user', JSON.stringify(newProfile));
-      onSignUp(newProfile);
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        phone: phone.startsWith('+234') ? phone : `+234${phone}`,
+        options: {
+          data: {
+            full_name: fullName.trim(),
+            phone: phone,
+            state,
+            role,
+          },
+        },
+      });
+
+      if (error) throw error;
+
+      if (data.user) {
+        await updateProfile(data.user.id, {
+          full_name: fullName.trim(),
+          phone: phone.startsWith('+234') ? phone : `+234${phone}`,
+          email: email.trim(),
+          state,
+          role,
+          recall_alerts_enabled: smsAlerts,
+        });
+
+        setSuccess(true);
+        setTimeout(() => onSignUp(), 2000);
+      }
+    } catch (err: any) {
+      console.error('Sign up error:', err);
+      const msg = err.message || 'Sign up failed';
+      if (msg.includes('already registered')) {
+        setError('An account with this email already exists. Please sign in instead.');
+      } else if (msg.includes('Password should be')) {
+        setError('Password must be at least 6 characters.');
+      } else {
+        setError(msg);
+      }
+    } finally {
       setLoading(false);
-    }, 1400);
+    }
   };
+
+  if (success) {
+    return (
+      <div className="min-h-screen bg-surface flex flex-col items-center justify-center px-6">
+        <div className="w-20 h-20 rounded-full bg-secondary-container flex items-center justify-center mb-4 animate-pulse">
+          <span className="material-symbols-outlined text-[40px] text-secondary" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+        </div>
+        <h2 className="font-headline-lg text-headline-lg text-on-surface font-bold mb-2">Account Created!</h2>
+        <p className="font-body-md text-body-md text-on-surface-variant text-center max-w-[300px]">
+          Welcome to ConfirmAm, <strong>{fullName}</strong>! Redirecting you to your profile...
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-surface flex flex-col relative">
@@ -1769,9 +1987,7 @@ const SignUpScreen: React.FC<SignUpScreenProps> = ({ onSignUp, onGoToSignIn, onB
             </button>
             <h1 className="font-headline-sm text-headline-sm text-on-surface truncate">Sign Up</h1>
           </div>
-          <div className="flex items-center gap-space-xs">
-            <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm uppercase font-bold tracking-wider">Secure</span>
-          </div>
+          <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm uppercase font-bold tracking-wider">Secure</span>
         </div>
       </header>
 
@@ -1788,12 +2004,12 @@ const SignUpScreen: React.FC<SignUpScreenProps> = ({ onSignUp, onGoToSignIn, onB
             <p className="font-body-md text-body-md text-on-surface-variant max-w-[340px]">Protect yourself and your family against counterfeit drugs and consumer goods.</p>
           </div>
 
-          <div aria-label="Account Type" className="bg-surface-container-lowest rounded-3xl p-1.5 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] flex gap-1 mb-5">
-            <button onClick={() => setRole('consumer')} className={`flex-1 py-3 px-3 rounded-2xl flex items-center justify-center gap-2 transition-all duration-200 ${role === 'consumer' ? 'bg-primary-container text-on-primary shadow-sm' : 'bg-transparent text-on-surface-variant hover:bg-surface-container-low'}`}>
+          <div className="bg-surface-container-lowest rounded-3xl p-1.5 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] flex gap-1 mb-5">
+            <button type="button" onClick={() => setRole('consumer')} className={`flex-1 py-3 px-3 rounded-2xl flex items-center justify-center gap-2 transition-all duration-200 ${role === 'consumer' ? 'bg-primary-container text-on-primary shadow-sm' : 'bg-transparent text-on-surface-variant hover:bg-surface-container-low'}`}>
               <span className="material-symbols-outlined text-[18px]">person</span><span className="font-label-lg text-label-lg font-bold">Individual</span>
             </button>
-            <button onClick={() => setRole('merchant')} className={`flex-1 py-3 px-3 rounded-2xl flex items-center justify-center gap-2 transition-all duration-200 ${role === 'merchant' ? 'bg-primary-container text-on-primary shadow-sm' : 'bg-transparent text-on-surface-variant hover:bg-surface-container-low'}`}>
-              <span className="material-symbols-outlined text-[18px]">local_pharmacy</span><span className="font-label-lg text-label-lg font-bold">Pharmacist / Merchant</span>
+            <button type="button" onClick={() => setRole('merchant')} className={`flex-1 py-3 px-3 rounded-2xl flex items-center justify-center gap-2 transition-all duration-200 ${role === 'merchant' ? 'bg-primary-container text-on-primary shadow-sm' : 'bg-transparent text-on-surface-variant hover:bg-surface-container-low'}`}>
+              <span className="material-symbols-outlined text-[18px]">local_pharmacy</span><span className="font-label-lg text-label-lg font-bold">Pharmacist</span>
             </button>
           </div>
 
@@ -1808,9 +2024,9 @@ const SignUpScreen: React.FC<SignUpScreenProps> = ({ onSignUp, onGoToSignIn, onB
 
             <div className="bg-surface-container-lowest rounded-3xl p-4 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)]">
               <div className="flex items-center justify-between mb-1 ml-1">
-                <label className="font-label-md text-label-md text-on-surface-variant font-bold">Mobile Phone (for instant SMS code)</label>
+                <label className="font-label-md text-label-md text-on-surface-variant font-bold">Mobile Phone</label>
                 <span className="font-label-sm text-label-sm text-secondary font-bold flex items-center gap-0.5">
-                  <span className="material-symbols-outlined text-[12px]">security</span>Verified via OTP
+                  <span className="material-symbols-outlined text-[12px]">security</span>OTP Verified
                 </span>
               </div>
               <div className="flex items-center gap-2 bg-surface-container-low rounded-2xl px-3.5 py-2.5 transition-colors focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container">
@@ -1833,23 +2049,23 @@ const SignUpScreen: React.FC<SignUpScreenProps> = ({ onSignUp, onGoToSignIn, onB
             <div className="bg-surface-container-lowest rounded-3xl p-4 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)]">
               <div className="flex items-center justify-between mb-1 ml-1">
                 <label className="font-label-md text-label-md text-on-surface-variant font-bold">State of Residence</label>
-                <span className="font-label-sm text-label-sm text-primary font-bold">Localizes Market Alerts</span>
+                <span className="font-label-sm text-label-sm text-primary font-bold">Localizes Alerts</span>
               </div>
               <div className="relative bg-surface-container-low rounded-2xl px-3.5 py-3 transition-colors focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container">
                 <div className="flex items-center gap-3">
                   <span className="material-symbols-outlined text-outline text-[20px]">location_on</span>
                   <select value={state} onChange={(e) => setState(e.target.value)} className="w-full bg-transparent font-body-md text-body-md text-on-surface focus:outline-none appearance-none cursor-pointer" required>
                     <option value="" disabled>Select your primary state...</option>
-                    <option value="Lagos">Lagos State (Alaba / Idumota / Ikeja)</option>
+                    <option value="Lagos">Lagos State</option>
                     <option value="Abuja">Abuja FCT</option>
-                    <option value="Kano">Kano State (Sabon Gari)</option>
-                    <option value="Rivers">Rivers State (Port Harcourt)</option>
-                    <option value="Oyo">Oyo State (Ibadan)</option>
-                    <option value="Anambra">Anambra State (Onitsha Head Bridge)</option>
+                    <option value="Kano">Kano State</option>
+                    <option value="Rivers">Rivers State</option>
+                    <option value="Oyo">Oyo State</option>
+                    <option value="Anambra">Anambra State</option>
                     <option value="Kaduna">Kaduna State</option>
-                    <option value="Delta">Delta State (Asaba / Warri)</option>
+                    <option value="Delta">Delta State</option>
                     <option value="Enugu">Enugu State</option>
-                    <option value="Edo">Edo State (Benin City)</option>
+                    <option value="Edo">Edo State</option>
                   </select>
                   <span className="material-symbols-outlined text-outline pointer-events-none text-[20px]">expand_more</span>
                 </div>
@@ -1866,9 +2082,9 @@ const SignUpScreen: React.FC<SignUpScreenProps> = ({ onSignUp, onGoToSignIn, onB
                 </button>
               </div>
               <div className="flex flex-col gap-1.5 pt-1 border-t border-surface-container-high">
-                <RuleItem id="rule-length" isValid={hasMinLength} label="At least 8 characters long" />
-                <RuleItem id="rule-number" isValid={hasNumber} label="Contains at least 1 numeric digit (0-9)" />
-                <RuleItem id="rule-special" isValid={hasSpecial} label="Contains 1 special character (!@#$%^&*)" />
+                <RuleItem isValid={hasMinLength} label="At least 8 characters long" />
+                <RuleItem isValid={hasNumber} label="Contains at least 1 numeric digit (0-9)" />
+                <RuleItem isValid={hasSpecial} label="Contains 1 special character (!@#$%^&*)" />
               </div>
             </div>
 
@@ -1879,7 +2095,7 @@ const SignUpScreen: React.FC<SignUpScreenProps> = ({ onSignUp, onGoToSignIn, onB
                 </div>
                 <div className="flex flex-col">
                   <span className="font-label-lg text-label-lg font-bold text-on-surface">Instant Recall Alerts</span>
-                  <span className="font-body-sm text-body-sm text-on-surface-variant">Free SMS when fake batches or dangerous drugs hit your state.</span>
+                  <span className="font-body-sm text-body-sm text-on-surface-variant">Free SMS when fake batches hit your state.</span>
                 </div>
               </div>
               <div className={`w-12 h-7 rounded-full p-1 transition-colors duration-200 flex items-center flex-shrink-0 ${smsAlerts ? 'bg-primary-container' : 'bg-surface-container-highest'}`}>
@@ -1896,7 +2112,7 @@ const SignUpScreen: React.FC<SignUpScreenProps> = ({ onSignUp, onGoToSignIn, onB
 
             <div className="px-2 py-1">
               <p className="font-body-sm text-body-sm text-on-surface-variant text-center leading-relaxed">
-                By continuing, you agree to our <a className="font-bold text-primary underline underline-offset-2" href="#terms">Terms of Service</a> and confirm adherence to <span className="font-bold text-on-surface">NDPR Privacy Standards</span> and <span className="font-bold text-on-surface">NAFDAC</span> consumer drug vigilance safeguards.
+                By continuing, you agree to our <a className="font-bold text-primary underline underline-offset-2" href="#terms">Terms of Service</a> and confirm adherence to <span className="font-bold text-on-surface">NDPR Privacy Standards</span>.
               </p>
             </div>
 
@@ -1904,7 +2120,7 @@ const SignUpScreen: React.FC<SignUpScreenProps> = ({ onSignUp, onGoToSignIn, onB
               {loading ? (
                 <><span className="material-symbols-outlined text-[20px] animate-spin">progress_activity</span><span>Creating account...</span></>
               ) : (
-                <><span className="font-headline-sm text-headline-sm font-bold">Create Account & Verify Phone</span><span className="material-symbols-outlined text-[20px]">arrow_forward</span></>
+                <><span className="font-headline-sm text-headline-sm font-bold">Create Account</span><span className="material-symbols-outlined text-[20px]">arrow_forward</span></>
               )}
             </button>
           </form>
@@ -1916,25 +2132,12 @@ const SignUpScreen: React.FC<SignUpScreenProps> = ({ onSignUp, onGoToSignIn, onB
           </div>
 
           <div className="flex flex-col gap-3">
-            <button className="w-full py-3.5 px-4 rounded-2xl bg-surface-container-lowest shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] flex items-center justify-between hover:bg-surface-container-low transition-colors active:scale-[0.99]">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-secondary-container text-on-secondary-container flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[22px]">chat</span>
-                </div>
-                <div className="flex flex-col text-left">
-                  <span className="font-label-lg text-label-lg font-bold text-on-surface">Instant WhatsApp Sign Up</span>
-                  <span className="font-body-sm text-body-sm text-on-surface-variant">Instant verify with your Nigerian SIM</span>
-                </div>
-              </div>
-              <span className="material-symbols-outlined text-outline text-[18px]">chevron_right</span>
-            </button>
-
-            <button className="w-full py-3.5 px-4 rounded-2xl bg-surface-container-lowest shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] flex items-center justify-between hover:bg-surface-container-low transition-colors active:scale-[0.99]">
+            <button type="button" onClick={handleGoogleSignUp} disabled={loading} className="w-full py-3.5 px-4 rounded-2xl bg-surface-container-lowest shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] flex items-center justify-between hover:bg-surface-container-low transition-colors active:scale-[0.99] disabled:opacity-70">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-surface-container text-primary flex items-center justify-center font-bold font-headline-sm">G</div>
                 <div className="flex flex-col text-left">
                   <span className="font-label-lg text-label-lg font-bold text-on-surface">Continue with Google</span>
-                  <span className="font-body-sm text-body-sm text-on-surface-variant">Syncs verification history across devices</span>
+                  <span className="font-body-sm text-body-sm text-on-surface-variant">One-tap secure sign up</span>
                 </div>
               </div>
               <span className="material-symbols-outlined text-outline text-[18px]">chevron_right</span>
@@ -1943,19 +2146,9 @@ const SignUpScreen: React.FC<SignUpScreenProps> = ({ onSignUp, onGoToSignIn, onB
 
           <div className="mt-8 text-center">
             <p className="font-body-md text-body-md text-on-surface-variant">
-              Already have a verified account?
-              <button onClick={onGoToSignIn} className="font-headline-sm text-headline-sm text-primary font-bold ml-1 hover:underline">Sign In</button>
+              Already have an account?
+              <button type="button" onClick={onGoToSignIn} className="font-headline-sm text-headline-sm text-primary font-bold ml-1 hover:underline">Sign In</button>
             </p>
-          </div>
-
-          <div className="mt-8 pt-4 border-t border-surface-container-high flex items-center justify-center gap-4 text-outline select-none">
-            <div className="flex items-center gap-1 font-label-sm text-label-sm tracking-wider uppercase font-bold text-secondary">
-              <span className="material-symbols-outlined text-[15px]" style={{ fontVariationSettings: "'FILL' 1" }}>qr_code_2</span>NAFDAC Data Link
-            </div>
-            <span className="text-surface-container-highest">•</span>
-            <div className="flex items-center gap-1 font-label-sm text-label-sm tracking-wider uppercase font-bold text-on-surface-variant">
-              <span className="material-symbols-outlined text-[15px]">lock</span>256-Bit Encrypted
-            </div>
           </div>
         </div>
       </main>
@@ -1964,7 +2157,7 @@ const SignUpScreen: React.FC<SignUpScreenProps> = ({ onSignUp, onGoToSignIn, onB
 };
 
 // ============================================================================
-// PROFILE SCREEN
+// PROFILE SCREEN (Supabase-powered)
 // ============================================================================
 
 interface ProfileScreenProps {
@@ -1977,22 +2170,39 @@ interface ProfileScreenProps {
 const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onUpdateUser, onSignOut, onNavigate }) => {
   const [toast, setToast] = useState<{ message: string; icon: string } | null>(null);
   const [cacheSyncing, setCacheSyncing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const showToast = (message: string, icon: string = 'check_circle') => {
     setToast({ message, icon });
     setTimeout(() => setToast(null), 3500);
   };
 
-  const toggleRecall = () => {
-    const updated = { ...user, recallAlertsEnabled: !user.recallAlertsEnabled };
-    onUpdateUser(updated);
-    showToast(updated.recallAlertsEnabled ? 'WhatsApp & SMS Recall Alerts Enabled' : 'Recall Alerts Muted', updated.recallAlertsEnabled ? 'check_circle' : 'notifications_off');
+  const toggleRecall = async () => {
+    try {
+      const { data: { user: authUser } } = await supabase.auth.getUser();
+      if (!authUser) return;
+      
+      const updated = { ...user, recallAlertsEnabled: !user.recallAlertsEnabled };
+      await updateProfile(authUser.id, { recall_alerts_enabled: updated.recallAlertsEnabled });
+      onUpdateUser(updated);
+      showToast(updated.recallAlertsEnabled ? 'WhatsApp & SMS Recall Alerts Enabled' : 'Recall Alerts Muted', updated.recallAlertsEnabled ? 'check_circle' : 'notifications_off');
+    } catch (err: any) {
+      setError(err.message || 'Failed to update settings');
+    }
   };
 
-  const toggleBiometric = () => {
-    const updated = { ...user, biometricEnabled: !user.biometricEnabled };
-    onUpdateUser(updated);
-    showToast(updated.biometricEnabled ? 'Biometric Authentication Enabled' : 'Biometrics Disabled', updated.biometricEnabled ? 'check_circle' : 'fingerprint');
+  const toggleBiometric = async () => {
+    try {
+      const { data: { user: authUser } } = await supabase.auth.getUser();
+      if (!authUser) return;
+      
+      const updated = { ...user, biometricEnabled: !user.biometricEnabled };
+      await updateProfile(authUser.id, { biometric_enabled: updated.biometricEnabled });
+      onUpdateUser(updated);
+      showToast(updated.biometricEnabled ? 'Biometric Authentication Enabled' : 'Biometrics Disabled', updated.biometricEnabled ? 'check_circle' : 'fingerprint');
+    } catch (err: any) {
+      setError(err.message || 'Failed to update settings');
+    }
   };
 
   const handleCacheUpdate = () => {
@@ -2003,24 +2213,40 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onUpdateUser, onSig
     }, 1200);
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     if (window.confirm('Are you sure you want to sign out?')) {
-      localStorage.removeItem('confirmam_user');
+      await supabase.auth.signOut();
       onSignOut();
     }
   };
 
-  const handleDeleteAccount = () => {
+  const handleDeleteAccount = async () => {
     if (window.confirm('This will permanently delete your account and all data. This action cannot be undone. Continue?')) {
-      localStorage.removeItem('confirmam_user');
-      localStorage.removeItem('confirmam_history');
-      onSignOut();
+      try {
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        if (authUser) {
+          await supabase.from('verification_history').delete().eq('user_id', authUser.id);
+          await supabase.from('reports').delete().eq('user_id', authUser.id);
+          await supabase.from('profiles').delete().eq('id', authUser.id);
+        }
+        await supabase.auth.signOut();
+        onSignOut();
+      } catch (err: any) {
+        console.error('Delete account error:', err);
+        setError('Failed to delete account. Please contact support.');
+      }
     }
   };
 
   return (
     <div className="flex flex-col w-full pb-6 space-y-4">
-      {/* Profile Header Card */}
+      {error && (
+        <div className="bg-error-container text-on-error-container px-3 py-2 rounded-xl flex items-center gap-2">
+          <span className="material-symbols-outlined text-[18px]">error</span>
+          <span className="font-body-sm text-body-sm">{error}</span>
+        </div>
+      )}
+
       <div className="w-full bg-surface-container-lowest rounded-3xl p-5 shadow-[0px_8px_24px_-4px_rgba(88,53,176,0.06)] relative overflow-hidden">
         <div className="absolute -right-12 -top-12 w-36 h-36 rounded-full bg-primary-fixed/40 blur-2xl pointer-events-none"></div>
         <div className="flex items-start gap-4 relative z-10">
@@ -2045,9 +2271,6 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onUpdateUser, onSig
               <span className="truncate">{user.email}</span>
             </p>
           </div>
-          <button onClick={() => onNavigate('profile')} className="w-8 h-8 rounded-full bg-surface-container-low text-primary flex items-center justify-center active:scale-95 transition-transform shrink-0">
-            <span className="material-symbols-outlined text-[18px]">edit</span>
-          </button>
         </div>
 
         <div className="mt-4 pt-3.5 flex items-center justify-between bg-primary-fixed/50 rounded-2xl px-3.5 py-2">
@@ -2063,7 +2286,6 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onUpdateUser, onSig
         </div>
       </div>
 
-      {/* Verification Stats Row */}
       <div className="grid grid-cols-3 gap-2.5">
         <div className="bg-surface-container-lowest rounded-2xl p-3 shadow-[0px_4px_16px_rgba(88,53,176,0.04)] flex flex-col items-center text-center">
           <div className="w-7 h-7 rounded-full bg-secondary-container text-on-secondary-container flex items-center justify-center mb-1.5">
@@ -2088,7 +2310,6 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onUpdateUser, onSig
         </div>
       </div>
 
-      {/* Safety & Watch Preferences */}
       <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0px_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -2149,7 +2370,6 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onUpdateUser, onSig
         </div>
       </div>
 
-      {/* History & Activity Links */}
       <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0px_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-2">
         <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold mb-3">Activity & Records</h2>
         <button onClick={() => onNavigate('history')} className="w-full flex items-center justify-between p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container transition-colors group text-left">
@@ -2198,7 +2418,6 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onUpdateUser, onSig
         </button>
       </div>
 
-      {/* Security & Support Section */}
       <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0px_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-3.5">
         <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">Security & Support</h2>
 
@@ -2246,7 +2465,6 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onUpdateUser, onSig
         </button>
       </div>
 
-      {/* Sign Out & Danger Zone */}
       <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0px_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-3">
         <button onClick={handleSignOut} className="w-full h-12 bg-surface-container-low text-on-surface hover:bg-surface-container-high active:scale-[0.98] transition-all rounded-2xl font-label-lg text-label-lg font-bold flex items-center justify-center gap-2">
           <span className="material-symbols-outlined text-[20px] text-on-surface-variant">logout</span>
@@ -2259,7 +2477,6 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onUpdateUser, onSig
         </div>
       </div>
 
-      {/* Toast Notification */}
       {toast && (
         <div className="fixed bottom-24 left-1/2 transform -translate-x-1/2 w-[90%] max-w-[420px] bg-inverse-surface text-inverse-on-surface px-4 py-3 rounded-2xl shadow-xl flex items-center justify-between gap-3 z-50 animate-fade-up">
           <div className="flex items-center gap-2.5">
@@ -2316,13 +2533,72 @@ function App() {
   const [currentSource, setCurrentSource] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
 
-  // Load user from localStorage on mount
+  // Load user session on mount
   useEffect(() => {
-    const saved = localStorage.getItem('confirmam_user');
-    if (saved) {
-      try { setUser(JSON.parse(saved)); } catch (e) { console.error('Failed to parse user', e); }
-    }
+    const loadSession = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user) {
+          try {
+            const profile = await getProfile(session.user.id);
+            if (profile) {
+              setUser({
+                id: profile.id,
+                fullName: profile.full_name,
+                phone: profile.phone || '',
+                email: profile.email || '',
+                state: profile.state || '',
+                role: (profile.role as UserRole) || 'consumer',
+                scansVerified: profile.scans_verified || 0,
+                fakesCaught: profile.fakes_caught || 0,
+                recallAlertsEnabled: profile.recall_alerts_enabled ?? true,
+                biometricEnabled: profile.biometric_enabled ?? false,
+              });
+            }
+          } catch (err) {
+            console.error('Failed to load profile:', err);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load session:', err);
+      } finally {
+        setAuthLoading(false);
+      }
+    };
+    loadSession();
+
+    // Listen for auth changes
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (event === 'SIGNED_IN' && session?.user) {
+        try {
+          const profile = await getProfile(session.user.id);
+          if (profile) {
+            setUser({
+              id: profile.id,
+              fullName: profile.full_name,
+              phone: profile.phone || '',
+              email: profile.email || '',
+              state: profile.state || '',
+              role: (profile.role as UserRole) || 'consumer',
+              scansVerified: profile.scans_verified || 0,
+              fakesCaught: profile.fakes_caught || 0,
+              recallAlertsEnabled: profile.recall_alerts_enabled ?? true,
+              biometricEnabled: profile.biometric_enabled ?? false,
+            });
+            setCurrentScreen('profile');
+          }
+        } catch (err) {
+          console.error('Failed to load profile after sign in:', err);
+        }
+      } else if (event === 'SIGNED_OUT') {
+        setUser(null);
+        setCurrentScreen('signin');
+      }
+    });
+
+    return () => subscription.unsubscribe();
   }, []);
 
   const handleNavigate = useCallback((screen: AppScreen) => {
@@ -2331,10 +2607,14 @@ function App() {
     if (screen === 'home') { setVerificationResult(null); setProcessingStage('analyzing'); }
   }, []);
 
-  const saveToHistory = (result: VerificationResult, input: VerificationInput) => {
+  const saveToHistory = async (result: VerificationResult, input: VerificationInput) => {
+    const { data: { user: authUser } } = await supabase.auth.getUser();
+    
     const inputVal = input.nafdacNumber || input.barcode || '';
     const inputType = input.nafdacNumber ? 'nafdac' : 'barcode';
-    const newItem: HistoryItem = {
+
+    // Always save to localStorage as fallback
+    const localItem: HistoryItem = {
       id: Date.now().toString(),
       input: inputVal,
       inputType,
@@ -2346,9 +2626,24 @@ function App() {
     try {
       const existing = localStorage.getItem('confirmam_history');
       const historyList: HistoryItem[] = existing ? JSON.parse(existing) : [];
-      const updated = [newItem, ...historyList].slice(0, 50);
+      const updated = [localItem, ...historyList].slice(0, 50);
       localStorage.setItem('confirmam_history', JSON.stringify(updated));
-    } catch (e) { console.error('Failed to save history', e); }
+    } catch (e) { console.error('Failed to save local history', e); }
+
+    // Also save to Supabase if logged in
+    if (authUser) {
+      try {
+        await saveVerification(authUser.id, {
+          input: inputVal,
+          input_type: inputType,
+          product_name: result.productName || 'Unknown Product',
+          status: result.overallStatus,
+          confidence: Math.round(result.overallConfidence),
+        });
+      } catch (err) {
+        console.error('Failed to save history to Supabase:', err);
+      }
+    }
   };
 
   const runVerification = useCallback(async (input: VerificationInput, fromScreen: AppScreen = 'home') => {
@@ -2364,7 +2659,7 @@ function App() {
       setProcessingStage('completing');
       await new Promise(resolve => setTimeout(resolve, 400));
       setVerificationResult(result);
-      saveToHistory(result, input);
+      await saveToHistory(result, input);
       setCurrentScreen('results');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Verification failed');
@@ -2410,19 +2705,55 @@ function App() {
     runVerification(input, 'home');
   }, [runVerification]);
 
-  const handleSignIn = (profile: UserProfile) => {
-    setUser(profile);
-    setCurrentScreen('profile');
+  const handleSignIn = async () => {
+    const { data: { user: authUser } } = await supabase.auth.getUser();
+    if (authUser) {
+      try {
+        const profile = await getProfile(authUser.id);
+        if (profile) {
+          setUser({
+            id: profile.id,
+            fullName: profile.full_name,
+            phone: profile.phone || '',
+            email: profile.email || '',
+            state: profile.state || '',
+            role: (profile.role as UserRole) || 'consumer',
+            scansVerified: profile.scans_verified || 0,
+            fakesCaught: profile.fakes_caught || 0,
+            recallAlertsEnabled: profile.recall_alerts_enabled ?? true,
+            biometricEnabled: profile.biometric_enabled ?? false,
+          });
+          setCurrentScreen('profile');
+        }
+      } catch (err) {
+        console.error('Failed to load profile:', err);
+      }
+    }
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
     setUser(null);
     setCurrentScreen('signin');
   };
 
-  const handleUpdateUser = (updated: UserProfile) => {
+  const handleUpdateUser = async (updated: UserProfile) => {
     setUser(updated);
-    localStorage.setItem('confirmam_user', JSON.stringify(updated));
+    if (updated.id) {
+      try {
+        await updateProfile(updated.id, {
+          full_name: updated.fullName,
+          phone: updated.phone,
+          email: updated.email,
+          state: updated.state,
+          role: updated.role,
+          recall_alerts_enabled: updated.recallAlertsEnabled,
+          biometric_enabled: updated.biometricEnabled,
+        });
+      } catch (err) {
+        console.error('Failed to update profile:', err);
+      }
+    }
   };
 
   const handleBottomNav = useCallback((path: string) => {
@@ -2439,6 +2770,20 @@ function App() {
   useEffect(() => {
     if (error) { const timer = setTimeout(() => setError(null), 5000); return () => clearTimeout(timer); }
   }, [error]);
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-surface flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4">
+          <div className="w-16 h-16 rounded-2xl bg-primary-container flex items-center justify-center">
+            <Shield className="w-8 h-8 text-on-primary" />
+          </div>
+          <div className="w-12 h-12 border-4 border-primary/30 border-t-primary rounded-full animate-spin"></div>
+          <p className="font-label-lg text-label-lg text-on-surface-variant">Loading ConfirmAm...</p>
+        </div>
+      </div>
+    );
+  }
 
   const showHeader = currentScreen === 'home';
   const showBottomNav = currentScreen === 'home' || currentScreen === 'report' || currentScreen === 'history' || currentScreen === 'profile';
