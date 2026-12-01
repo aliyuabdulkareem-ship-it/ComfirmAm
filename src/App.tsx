@@ -1,7 +1,6 @@
 /**
- * ConfirmAm v3.0 - Complete Stitch Design
- * Multi-Source Counterfeit Product Detection
- * With Gemini AI Vision, Enhanced Reports, and History
+ * ConfirmAm v3.1 - Complete Stitch Design
+ * With Sign In, Sign Up, and Profile pages
  */
 
 import React, { useRef, useState, useCallback, useEffect } from 'react';
@@ -21,11 +20,12 @@ import {
 } from './services/verificationEngine';
 import { extractFromImage } from './services/ocrService';
 
-type AppScreen = 'home' | 'camera' | 'processing' | 'results' | 'manual' | 'barcode' | 'report' | 'history';
+type AppScreen = 'home' | 'camera' | 'processing' | 'results' | 'manual' | 'barcode' | 'report' | 'history' | 'signin' | 'signup' | 'profile';
 type ProcessingStage = 'analyzing' | 'extracting' | 'verifying' | 'completing';
+type UserRole = 'consumer' | 'merchant';
 
 // ============================================================================
-// HISTORY ITEM TYPE
+// TYPES
 // ============================================================================
 
 interface HistoryItem {
@@ -36,6 +36,19 @@ interface HistoryItem {
   status: 'safe' | 'warning' | 'counterfeit' | 'pending';
   confidence: number;
   timestamp: string;
+}
+
+interface UserProfile {
+  fullName: string;
+  phone: string;
+  email: string;
+  state: string;
+  role: UserRole;
+  avatar?: string;
+  scansVerified: number;
+  fakesCaught: number;
+  recallAlertsEnabled: boolean;
+  biometricEnabled: boolean;
 }
 
 // ============================================================================
@@ -104,12 +117,8 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
           <span className="w-2 h-2 rounded-full bg-secondary animate-ping"></span>
           <span className="font-label-sm text-label-sm uppercase tracking-wider font-bold">Nigeria Regulatory Shield</span>
         </div>
-        <h1 className="font-headline-xl-mobile text-headline-xl-mobile text-on-surface font-extrabold tracking-tight">
-          Check before you buy or swallow.
-        </h1>
-        <p className="font-body-md text-body-md text-on-surface-variant max-w-sm mt-1.5 leading-relaxed">
-          Instant verification cross-referencing NAFDAC Greenbook, Open Food Facts & GS1 Barcode registry.
-        </p>
+        <h1 className="font-headline-xl-mobile text-headline-xl-mobile text-on-surface font-extrabold tracking-tight">Check before you buy or swallow.</h1>
+        <p className="font-body-md text-body-md text-on-surface-variant max-w-sm mt-1.5 leading-relaxed">Instant verification cross-referencing NAFDAC Greenbook, Open Food Facts & GS1 Barcode registry.</p>
         <div className="mt-space-md w-full bg-surface-container-low rounded-2xl p-space-sm flex items-center justify-between gap-space-xs shadow-sm">
           <div className="flex items-center gap-2 text-left">
             <div className="w-8 h-8 rounded-xl bg-primary-fixed flex items-center justify-center text-on-primary-fixed">
@@ -120,7 +129,7 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
               <span className="font-label-sm text-label-sm text-on-surface-variant">Validated against counterfeit batches</span>
             </div>
           </div>
-          <span className="font-label-sm text-label-sm font-bold text-secondary bg-surface-container-lowest px-2.5 py-1 rounded-full shadow-sm">Live v3.0</span>
+          <span className="font-label-sm text-label-sm font-bold text-secondary bg-surface-container-lowest px-2.5 py-1 rounded-full shadow-sm">Live v3.1</span>
         </div>
       </section>
 
@@ -282,7 +291,7 @@ const HomeHub: React.FC<HomeHubProps> = ({ onNavigate, onVerify }) => {
 };
 
 // ============================================================================
-// CAMERA CAPTURE (With Gemini AI Vision)
+// CAMERA CAPTURE
 // ============================================================================
 
 const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack: () => void }> = ({ onCapture, onBack }) => {
@@ -290,7 +299,6 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
@@ -359,9 +367,7 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
     if (streamRef.current) { streamRef.current.getTracks().forEach(track => track.stop()); streamRef.current = null; }
     setCapturedImage(imageData);
     setCameraReady(false);
-    if (scanMode === 'ai') {
-      analyzeWithGemini(imageData);
-    }
+    if (scanMode === 'ai') analyzeWithGemini(imageData);
   }, [scanMode]);
 
   const analyzeWithGemini = async (imageData: string) => {
@@ -375,11 +381,8 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
       });
       if (!response.ok) throw new Error('Gemini analysis failed');
       const data = await response.json();
-      if (data.success) {
-        setGeminiAnalysis(data.analysis);
-      } else {
-        throw new Error(data.error || 'Analysis failed');
-      }
+      if (data.success) setGeminiAnalysis(data.analysis);
+      else throw new Error(data.error || 'Analysis failed');
     } catch (err) {
       console.error('[Gemini] Error:', err);
       setError('AI analysis failed. Try manual verification.');
@@ -399,26 +402,13 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
       if (streamRef.current) { streamRef.current.getTracks().forEach(track => track.stop()); streamRef.current = null; }
       setCapturedImage(result);
       setCameraReady(false);
-      if (scanMode === 'ai') {
-        analyzeWithGemini(result);
-      }
+      if (scanMode === 'ai') analyzeWithGemini(result);
     };
     reader.readAsDataURL(file);
   };
 
-  const retakePhoto = () => {
-    setCapturedImage(null);
-    setGeminiAnalysis(null);
-    setError(null);
-    setIsLoading(true);
-    setTimeout(() => { window.location.reload(); }, 100);
-  };
-
-  const switchMode = (mode: 'nafdac' | 'barcode' | 'ai') => {
-    setScanMode(mode);
-    setCapturedImage(null);
-    setGeminiAnalysis(null);
-  };
+  const retakePhoto = () => { setCapturedImage(null); setGeminiAnalysis(null); setError(null); setIsLoading(true); setTimeout(() => { window.location.reload(); }, 100); };
+  const switchMode = (mode: 'nafdac' | 'barcode' | 'ai') => { setScanMode(mode); setCapturedImage(null); setGeminiAnalysis(null); };
 
   return (
     <div className="min-h-screen bg-surface flex flex-col relative">
@@ -441,16 +431,13 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
           <div className="flex items-center justify-center w-full pt-1">
             <div className="inline-flex p-1 bg-surface-container rounded-full shadow-inner gap-1">
               <button onClick={() => switchMode('nafdac')} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full font-label-md transition-all active:scale-95 ${scanMode === 'nafdac' ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-on-surface-variant'}`}>
-                <span className="material-symbols-outlined text-[16px]">document_scanner</span>
-                <span>NAFDAC</span>
+                <span className="material-symbols-outlined text-[16px]">document_scanner</span><span>NAFDAC</span>
               </button>
               <button onClick={() => switchMode('barcode')} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full font-label-md transition-all active:scale-95 ${scanMode === 'barcode' ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-on-surface-variant'}`}>
-                <span className="material-symbols-outlined text-[16px]">barcode_scanner</span>
-                <span>Barcode</span>
+                <span className="material-symbols-outlined text-[16px]">barcode_scanner</span><span>Barcode</span>
               </button>
               <button onClick={() => switchMode('ai')} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full font-label-md transition-all active:scale-95 ${scanMode === 'ai' ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-on-surface-variant'}`}>
-                <span className="material-symbols-outlined text-[16px]">auto_awesome</span>
-                <span>AI Vision</span>
+                <span className="material-symbols-outlined text-[16px]">auto_awesome</span><span>AI Vision</span>
               </button>
             </div>
           </div>
@@ -461,9 +448,7 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
             <div className="relative z-10 flex items-center justify-between w-full">
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-inverse-surface/85 backdrop-blur-md shadow-md">
                 <span className="w-2 h-2 rounded-full bg-secondary-container animate-ping"></span>
-                <span className="text-inverse-on-surface font-label-sm">
-                  {scanMode === 'nafdac' ? 'Align NAFDAC No.' : scanMode === 'barcode' ? 'Align barcode' : 'Point at product'}
-                </span>
+                <span className="text-inverse-on-surface font-label-sm">{scanMode === 'nafdac' ? 'Align NAFDAC No.' : scanMode === 'barcode' ? 'Align barcode' : 'Point at product'}</span>
               </div>
               <div className="flex items-center gap-2">
                 <button onClick={() => setTorchOn(!torchOn)} className={`w-10 h-10 rounded-full backdrop-blur-md flex items-center justify-center shadow-md active:scale-90 ${torchOn ? 'bg-secondary-container text-on-secondary-container' : 'bg-inverse-surface/80 text-inverse-on-surface'}`}>
@@ -525,53 +510,31 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
               </div>
               <div>
                 <h4 className="font-label-lg text-label-lg text-on-surface font-bold mb-2 flex items-center gap-2">
-                  <span className="material-symbols-outlined text-secondary text-[18px]">verified</span>
-                  Genuine Product Features
+                  <span className="material-symbols-outlined text-secondary text-[18px]">verified</span>Genuine Product Features
                 </h4>
                 <ul className="space-y-1.5">
                   {geminiAnalysis.genuineFeatures?.map((feature: string, idx: number) => (
                     <li key={idx} className="flex items-start gap-2 text-body-sm text-on-surface">
-                      <span className="material-symbols-outlined text-secondary text-[16px] mt-0.5">check_circle</span>
-                      <span>{feature}</span>
+                      <span className="material-symbols-outlined text-secondary text-[16px] mt-0.5">check_circle</span><span>{feature}</span>
                     </li>
                   ))}
                 </ul>
               </div>
               <div>
                 <h4 className="font-label-lg text-label-lg text-on-surface font-bold mb-2 flex items-center gap-2">
-                  <span className="material-symbols-outlined text-tertiary text-[18px]">warning</span>
-                  Red Flags to Check
+                  <span className="material-symbols-outlined text-tertiary text-[18px]">warning</span>Red Flags to Check
                 </h4>
                 <ul className="space-y-1.5">
                   {geminiAnalysis.redFlags?.map((flag: string, idx: number) => (
                     <li key={idx} className="flex items-start gap-2 text-body-sm text-on-surface">
-                      <span className="material-symbols-outlined text-tertiary text-[16px] mt-0.5">dangerous</span>
-                      <span>{flag}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div>
-                <h4 className="font-label-lg text-label-lg text-on-surface font-bold mb-2 flex items-center gap-2">
-                  <span className="material-symbols-outlined text-primary text-[18px]">tips_and_updates</span>
-                  Verification Tips
-                </h4>
-                <ul className="space-y-1.5">
-                  {geminiAnalysis.verificationTips?.map((tip: string, idx: number) => (
-                    <li key={idx} className="flex items-start gap-2 text-body-sm text-on-surface">
-                      <span className="material-symbols-outlined text-primary text-[16px] mt-0.5">lightbulb</span>
-                      <span>{tip}</span>
+                      <span className="material-symbols-outlined text-tertiary text-[16px] mt-0.5">dangerous</span><span>{flag}</span>
                     </li>
                   ))}
                 </ul>
               </div>
               <div className="flex gap-2 pt-2">
-                <button onClick={() => capturedImage && onCapture(capturedImage)} className="flex-1 h-12 rounded-xl bg-primary text-on-primary font-label-md font-bold active:scale-95">
-                  Verify with NAFDAC
-                </button>
-                <button onClick={retakePhoto} className="h-12 px-4 rounded-xl bg-surface-container-low text-on-surface font-label-md active:scale-95">
-                  Retake
-                </button>
+                <button onClick={() => capturedImage && onCapture(capturedImage)} className="flex-1 h-12 rounded-xl bg-primary text-on-primary font-label-md font-bold active:scale-95">Verify with NAFDAC</button>
+                <button onClick={retakePhoto} className="h-12 px-4 rounded-xl bg-surface-container-low text-on-surface font-label-md active:scale-95">Retake</button>
               </div>
             </div>
           )}
@@ -583,8 +546,7 @@ const CameraCapture: React.FC<{ onCapture: (imageBase64: string) => void; onBack
                 <span>{capturedImage ? 'Verify Now' : 'Take a photo first'}</span>
               </button>
               <button onClick={() => fileInputRef.current?.click()} className="w-full h-12 rounded-2xl bg-surface-container-low text-on-surface font-label-md flex items-center justify-center gap-2 active:scale-95">
-                <span className="material-symbols-outlined text-[18px]">photo_library</span>
-                <span>Upload from gallery</span>
+                <span className="material-symbols-outlined text-[18px]">photo_library</span><span>Upload from gallery</span>
               </button>
             </div>
           )}
@@ -749,58 +711,10 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
   const isCounterfeit = result.overallStatus === 'counterfeit';
 
   const statusConfig = {
-    safe: {
-      gradient: 'from-secondary-container/20 to-surface-container-lowest',
-      iconBg: 'bg-secondary-container/30',
-      icon: 'verified',
-      pillBg: 'bg-secondary-container/40',
-      pillText: 'text-on-secondary-container',
-      pillLabel: 'CONFIRMAM VERIFIED',
-      headline: 'Authentic Product',
-      subtitle: `${result.details.sourcesFound} of ${result.details.sourcesChecked} trusted sources confirmed this product.`,
-      confidenceBg: 'bg-secondary',
-      confidenceText: 'text-on-secondary',
-      confidenceLabel: `${Math.round(result.overallConfidence)}% Valid`,
-    },
-    warning: {
-      gradient: 'from-amber-50 to-surface-container-lowest',
-      iconBg: 'bg-amber-100/50',
-      icon: 'warning',
-      pillBg: 'bg-amber-100',
-      pillText: 'text-amber-800',
-      pillLabel: '⚠ CAUTION ADVISED',
-      headline: 'Limited Verification Data',
-      subtitle: 'Product found in some registries but not all. Exercise caution before use.',
-      confidenceBg: 'bg-amber-500',
-      confidenceText: 'text-white',
-      confidenceLabel: `${Math.round(result.overallConfidence)}% Uncertain`,
-    },
-    counterfeit: {
-      gradient: 'from-tertiary-fixed/30 to-surface-container-lowest',
-      iconBg: 'bg-tertiary-fixed/50',
-      icon: 'block',
-      pillBg: 'bg-tertiary',
-      pillText: 'text-on-tertiary',
-      pillLabel: '🚨 COUNTERFEIT ALERT',
-      headline: 'Likely Counterfeit Product',
-      subtitle: 'This product was NOT found in official registries. HIGH RISK — Do not use.',
-      confidenceBg: 'bg-tertiary',
-      confidenceText: 'text-on-tertiary',
-      confidenceLabel: `${Math.round(result.overallConfidence)}% Risk`,
-    },
-    pending: {
-      gradient: 'from-surface-container to-surface-container-lowest',
-      iconBg: 'bg-surface-container-high',
-      icon: 'hourglass_empty',
-      pillBg: 'bg-surface-container',
-      pillText: 'text-on-surface-variant',
-      pillLabel: 'PENDING',
-      headline: 'Verification Incomplete',
-      subtitle: 'Unable to reach verification sources. Please try again.',
-      confidenceBg: 'bg-outline',
-      confidenceText: 'text-on-surface',
-      confidenceLabel: `${Math.round(result.overallConfidence)}%`,
-    },
+    safe: { gradient: 'from-secondary-container/20 to-surface-container-lowest', iconBg: 'bg-secondary-container/30', icon: 'verified', pillBg: 'bg-secondary-container/40', pillText: 'text-on-secondary-container', pillLabel: 'CONFIRMAM VERIFIED', headline: 'Authentic Product', subtitle: `${result.details.sourcesFound} of ${result.details.sourcesChecked} trusted sources confirmed this product.`, confidenceBg: 'bg-secondary', confidenceText: 'text-on-secondary', confidenceLabel: `${Math.round(result.overallConfidence)}% Valid` },
+    warning: { gradient: 'from-amber-50 to-surface-container-lowest', iconBg: 'bg-amber-100/50', icon: 'warning', pillBg: 'bg-amber-100', pillText: 'text-amber-800', pillLabel: '⚠ CAUTION ADVISED', headline: 'Limited Verification Data', subtitle: 'Product found in some registries but not all. Exercise caution before use.', confidenceBg: 'bg-amber-500', confidenceText: 'text-white', confidenceLabel: `${Math.round(result.overallConfidence)}% Uncertain` },
+    counterfeit: { gradient: 'from-tertiary-fixed/30 to-surface-container-lowest', iconBg: 'bg-tertiary-fixed/50', icon: 'block', pillBg: 'bg-tertiary', pillText: 'text-on-tertiary', pillLabel: '🚨 COUNTERFEIT ALERT', headline: 'Likely Counterfeit Product', subtitle: 'This product was NOT found in official registries. HIGH RISK — Do not use.', confidenceBg: 'bg-tertiary', confidenceText: 'text-on-tertiary', confidenceLabel: `${Math.round(result.overallConfidence)}% Risk` },
+    pending: { gradient: 'from-surface-container to-surface-container-lowest', iconBg: 'bg-surface-container-high', icon: 'hourglass_empty', pillBg: 'bg-surface-container', pillText: 'text-on-surface-variant', pillLabel: 'PENDING', headline: 'Verification Incomplete', subtitle: 'Unable to reach verification sources. Please try again.', confidenceBg: 'bg-outline', confidenceText: 'text-on-surface', confidenceLabel: `${Math.round(result.overallConfidence)}%` },
   };
 
   const config = statusConfig[result.overallStatus] || statusConfig.pending;
@@ -850,14 +764,8 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
                     <span className="material-symbols-outlined text-[32px]" style={{ fontVariationSettings: "'FILL' 1" }}>{config.icon}</span>
                   </div>
                 </div>
-                {isSafe && (
-                  <div className="absolute -bottom-1 -right-1 bg-surface-container-lowest rounded-full p-0.5 shadow-sm">
-                    <span className="material-symbols-outlined text-secondary text-[16px] block">check_circle</span>
-                  </div>
-                )}
-                {isCounterfeit && (
-                  <div className="absolute inset-0 rounded-full border-4 border-tertiary animate-ping opacity-30"></div>
-                )}
+                {isSafe && <div className="absolute -bottom-1 -right-1 bg-surface-container-lowest rounded-full p-0.5 shadow-sm"><span className="material-symbols-outlined text-secondary text-[16px] block">check_circle</span></div>}
+                {isCounterfeit && <div className="absolute inset-0 rounded-full border-4 border-tertiary animate-ping opacity-30"></div>}
               </div>
 
               <div className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full ${config.pillBg} ${config.pillText} mb-2`}>
@@ -874,9 +782,7 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
                   <span className="material-symbols-outlined text-secondary text-[20px]">shield_with_heart</span>
                   <span className="font-label-md text-label-md text-on-surface">Confidence Score</span>
                 </div>
-                <span className={`px-2.5 py-0.5 rounded-full ${config.confidenceBg} ${config.confidenceText} font-label-md text-label-md font-bold`}>
-                  {config.confidenceLabel}
-                </span>
+                <span className={`px-2.5 py-0.5 rounded-full ${config.confidenceBg} ${config.confidenceText} font-label-md text-label-md font-bold`}>{config.confidenceLabel}</span>
               </div>
             </div>
 
@@ -946,27 +852,16 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
                     <span className="material-symbols-outlined text-primary text-[32px]">medication</span>
                   </div>
                   <div className="min-w-0 flex-1">
-                    {result.category && (
-                      <div className="inline-block px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-sm text-label-sm uppercase mb-1">
-                        {result.category}
-                      </div>
-                    )}
-                    <h3 className="font-headline-sm text-headline-sm text-on-surface leading-tight truncate">
-                      {result.productName || 'Unknown Product'}
-                    </h3>
-                    <p className="font-body-sm text-body-sm text-on-surface-variant line-clamp-1">
-                      {result.manufacturer || 'Manufacturer unknown'}
-                    </p>
+                    {result.category && <div className="inline-block px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-sm text-label-sm uppercase mb-1">{result.category}</div>}
+                    <h3 className="font-headline-sm text-headline-sm text-on-surface leading-tight truncate">{result.productName || 'Unknown Product'}</h3>
+                    <p className="font-body-sm text-body-sm text-on-surface-variant line-clamp-1">{result.manufacturer || 'Manufacturer unknown'}</p>
                   </div>
                 </div>
                 <div className="space-y-2.5 pt-2">
                   {result.nafdacNumber && (
                     <div className="flex items-center justify-between py-1.5 px-3 rounded-xl bg-surface-container-low">
                       <span className="font-label-md text-label-md text-on-surface-variant">NAFDAC Reg. No</span>
-                      <span className="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1">
-                        {result.nafdacNumber}
-                        <span className="material-symbols-outlined text-secondary text-[16px]">verified</span>
-                      </span>
+                      <span className="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1">{result.nafdacNumber}<span className="material-symbols-outlined text-secondary text-[16px]">verified</span></span>
                     </div>
                   )}
                   {result.manufacturer && (
@@ -988,8 +883,7 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
             {(result.batchNumber || result.expiryDate || result.ocrManufacturer) && (
               <div className="bg-primary-fixed/30 border border-primary-fixed rounded-2xl p-4">
                 <h3 className="text-base font-bold text-primary mb-3 flex items-center gap-2">
-                  <Camera className="w-4 h-4" />
-                  Scanned Product Details
+                  <Camera className="w-4 h-4" />Scanned Product Details
                 </h3>
                 <div className="space-y-2">
                   {result.batchNumber && (
@@ -1019,72 +913,46 @@ const ResultsDashboard: React.FC<{ result: VerificationResult; onNavigate: (scre
               <div className="flex items-center justify-between mb-2 px-1">
                 <span className="font-label-lg text-label-lg text-on-surface font-bold tracking-tight">Verified Data Sources</span>
                 <span className="font-label-sm text-label-sm text-secondary flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
-                  {result.details.sourcesFound} of {result.details.sourcesChecked} Matched
+                  <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>{result.details.sourcesFound} of {result.details.sourcesChecked} Matched
                 </span>
               </div>
               <div className="space-y-2.5">
-                {result.sources.map((source) => (
-                  <SourceCard key={source.id} source={source} />
-                ))}
+                {result.sources.map((source) => <SourceCard key={source.id} source={source} />)}
               </div>
             </div>
 
             <div className="flex flex-col gap-3 pt-2">
               <button onClick={onRescan} className="w-full h-14 rounded-2xl bg-primary text-on-primary font-label-lg text-label-lg flex items-center justify-center gap-2 shadow-[0_4px_14px_rgba(88,53,176,0.35)] active:scale-[0.98] transition-all">
-                <span className="material-symbols-outlined text-[20px]">qr_code_scanner</span>
-                <span>Verify Another Item</span>
+                <span className="material-symbols-outlined text-[20px]">qr_code_scanner</span><span>Verify Another Item</span>
               </button>
               <button onClick={shareOnWhatsApp} className="w-full h-14 rounded-2xl bg-surface-container-lowest text-on-surface font-label-lg text-label-lg flex items-center justify-center gap-2 shadow-sm hover:bg-surface-container-low active:scale-[0.98] transition-all">
-                <span className="material-symbols-outlined text-secondary text-[20px]">share</span>
-                <span>Share Certificate on WhatsApp</span>
+                <span className="material-symbols-outlined text-secondary text-[20px]">share</span><span>Share Certificate on WhatsApp</span>
               </button>
-
               {isCounterfeit && (
                 <div className="bg-tertiary-fixed/30 border-2 border-tertiary rounded-2xl p-4 mt-2">
-                  <h3 className="text-base font-bold text-tertiary mb-3 flex items-center gap-2">
-                    <Phone className="w-4 h-4" />
-                    Emergency Report Channels
-                  </h3>
+                  <h3 className="text-base font-bold text-tertiary mb-3 flex items-center gap-2"><Phone className="w-4 h-4" />Emergency Report Channels</h3>
                   <div className="space-y-2">
                     <a href="tel:08006233221" className="flex items-center gap-2 bg-surface-container-lowest border border-tertiary rounded-xl p-3 active:bg-tertiary-fixed/20">
                       <Phone className="w-5 h-5 text-tertiary" />
-                      <div>
-                        <p className="text-sm font-bold text-tertiary">Call NAFDAC Hotline</p>
-                        <p className="text-xs text-tertiary/80">0800-NAFDAC-1 (0800-6233-221)</p>
-                      </div>
-                    </a>
-                    <a href="https://greenbook.nafdac.gov.ng/" target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 bg-surface-container-lowest border border-tertiary rounded-xl p-3 active:bg-tertiary-fixed/20">
-                      <ExternalLink className="w-5 h-5 text-tertiary" />
-                      <div>
-                        <p className="text-sm font-bold text-tertiary">Search NAFDAC Greenbook</p>
-                        <p className="text-xs text-tertiary/80">greenbook.nafdac.gov.ng</p>
-                      </div>
+                      <div><p className="text-sm font-bold text-tertiary">Call NAFDAC Hotline</p><p className="text-xs text-tertiary/80">0800-NAFDAC-1 (0800-6233-221)</p></div>
                     </a>
                     <button onClick={() => onNavigate('report')} className="w-full flex items-center gap-2 bg-tertiary text-on-tertiary rounded-xl p-3 active:opacity-90">
                       <Megaphone className="w-5 h-5" />
-                      <div className="text-left">
-                        <p className="text-sm font-bold">Report to NAFDAC IED</p>
-                        <p className="text-xs opacity-90">File an official counterfeit report</p>
-                      </div>
+                      <div className="text-left"><p className="text-sm font-bold">Report to NAFDAC IED</p><p className="text-xs opacity-90">File an official counterfeit report</p></div>
                     </button>
                   </div>
                 </div>
               )}
-
               {isWarning && (
                 <div className="text-center pt-2">
                   <button onClick={() => onNavigate('report')} className="inline-flex items-center gap-1.5 font-label-md text-label-md text-amber-700 hover:underline transition-all">
-                    <span className="material-symbols-outlined text-[16px]">flag</span>
-                    <span>Still suspicious? Report to NAFDAC for investigation</span>
+                    <span className="material-symbols-outlined text-[16px]">flag</span><span>Still suspicious? Report to NAFDAC for investigation</span>
                   </button>
                 </div>
               )}
             </div>
 
-            <p className="text-center text-xs text-on-surface-variant pb-4">
-              Verified on {result.timestamp.toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}
-            </p>
+            <p className="text-center text-xs text-on-surface-variant pb-4">Verified on {result.timestamp.toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}</p>
           </div>
         </div>
       </div>
@@ -1174,10 +1042,8 @@ const SourceCard: React.FC<{ source: SourceResult }> = ({ source }) => {
   );
 };
 
-
-
 // ============================================================================
-// REPORT SCREEN (With Smart Location Auto-Fill)
+// REPORT SCREEN
 // ============================================================================
 
 const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
@@ -1206,7 +1072,6 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     setAnomalies(prev => prev.includes(id) ? prev.filter(a => a !== id) : [...prev, id]);
   };
 
-  // Map Nominatim state names to our select values
   const mapStateName = (stateName: string): string => {
     if (!stateName) return '';
     const s = stateName.toLowerCase().trim();
@@ -1219,87 +1084,35 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     return 'other';
   };
 
-  // Extract a meaningful POI (shop/market) from Nominatim address
   const extractPOI = (address: any): string => {
-    // Priority: shop > amenity > building > tourism > leisure
-    const poi = address.shop || address.amenity || address.building || 
-                address.tourism || address.leisure || address.office;
+    const poi = address.shop || address.amenity || address.building || address.tourism || address.leisure || address.office;
     if (poi) return poi;
-    
-    // Fallback: use the first meaningful part of display_name
-    // e.g., "Shop 42, Idumota Market, Lagos Island, Lagos, Nigeria"
-    // → "Shop 42, Idumota Market"
     const displayName = address.display_name || '';
     const parts = displayName.split(',').map(p => p.trim());
-    if (parts.length >= 2) {
-      // Take first 2 parts as the location identifier
-      return parts.slice(0, 2).join(', ');
-    }
+    if (parts.length >= 2) return parts.slice(0, 2).join(', ');
     return parts[0] || '';
   };
 
-  // SMART LOCATION DETECTION - Auto-fills State & Store/Market
   const detectLocation = () => {
     setLocationLoading(true);
-    if (!navigator.geolocation) {
-      setError('Geolocation not supported by your browser');
-      setLocationLoading(false);
-      return;
-    }
-    
+    if (!navigator.geolocation) { setError('Geolocation not supported'); setLocationLoading(false); return; }
     navigator.geolocation.getCurrentPosition(
       async (position) => {
         const { latitude, longitude } = position.coords;
-        
         try {
-          // Use Nominatim with addressdetails=1 to get structured data
-          const response = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&addressdetails=1&zoom=18`,
-            {
-              headers: {
-                'Accept-Language': 'en',
-              }
-            }
-          );
-          
+          const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&addressdetails=1&zoom=18`, { headers: { 'Accept-Language': 'en' } });
           if (!response.ok) throw new Error('Geocoding failed');
-          
           const data = await response.json();
           const address = data.address || {};
-          
-          // 1. Set coordinates and full address
-          setCurrentLocation({
-            lat: latitude,
-            lng: longitude,
-            address: data.display_name,
-          });
-
-          // 2. AUTO-FILL STATE
+          setCurrentLocation({ lat: latitude, lng: longitude, address: data.display_name });
           const rawState = address.state || address.region || address.province || '';
-          const mappedState = mapStateName(rawState);
-          setState(mappedState);
-
-          // 3. AUTO-FILL STORE/MARKET
+          setState(mapStateName(rawState));
           const poi = extractPOI(address);
-          if (poi) {
-            setMarketSpot(poi);
-          }
-
-          // 4. If state couldn't be mapped, show a hint
-          if (mappedState === 'other' && rawState) {
-            console.log(`State "${rawState}" not in our list — set to "Other"`);
-          }
-          
+          if (poi) setMarketSpot(poi);
         } catch (e) {
           console.error('Geocoding error:', e);
-          // Fallback: just set coordinates
-          setCurrentLocation({
-            lat: latitude,
-            lng: longitude,
-            address: `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`,
-          });
+          setCurrentLocation({ lat: latitude, lng: longitude, address: `${latitude.toFixed(6)}, ${longitude.toFixed(6)}` });
         }
-        
         setLocationLoading(false);
       },
       (error) => {
@@ -1321,10 +1134,7 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     if (!file.type.startsWith('image/')) { setError('Please select an image'); return; }
     if (file.size > 5 * 1024 * 1024) { setError('Image too large (max 5MB)'); return; }
     const reader = new FileReader();
-    reader.onload = (e) => {
-      const result = e.target?.result as string;
-      setUploadedImages(prev => [...prev, result]);
-    };
+    reader.onload = (e) => { const result = e.target?.result as string; setUploadedImages(prev => [...prev, result]); };
     reader.readAsDataURL(file);
   };
 
@@ -1333,28 +1143,12 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     const newTicket = '#IED-' + Math.floor(10000 + Math.random() * 90000);
     setTicketId(newTicket);
     setShowSuccess(true);
-    
-    console.log('Report submitted:', {
-      ticketId: newTicket,
-      productName,
-      nafdacNumber,
-      anomalies,
-      state,
-      marketSpot,
-      location: currentLocation,
-      images: uploadedImages.length,
-    });
   };
 
   const closeSuccess = () => {
     setShowSuccess(false);
-    setProductName('');
-    setNafdacNumber('');
-    setAnomalies([]);
-    setState('');
-    setMarketSpot('');
-    setCurrentLocation(null);
-    setUploadedImages([]);
+    setProductName(''); setNafdacNumber(''); setAnomalies([]); setState(''); setMarketSpot('');
+    setCurrentLocation(null); setUploadedImages([]);
     onBack();
   };
 
@@ -1376,8 +1170,6 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
       <main className="flex-1 flex flex-col relative w-full max-w-[480px] mx-auto px-space-md pt-20 pb-24 bg-surface">
         <div className="flex flex-col w-full pb-8 space-y-space-md">
-          
-          {/* Priority Banner */}
           <div className="bg-surface-container-lowest rounded-3xl p-space-md shadow-lg relative overflow-hidden">
             <div className="absolute -right-6 -top-6 w-24 h-24 bg-tertiary-container/10 rounded-full blur-2xl"></div>
             <div className="flex items-start gap-space-sm relative z-10">
@@ -1395,8 +1187,6 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </div>
 
           <form className="space-y-space-md" onSubmit={handleSubmit}>
-            
-            {/* 1. Product Info */}
             <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-lg space-y-4">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-primary-container"></span>
@@ -1418,39 +1208,31 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </div>
             </div>
 
-            {/* 2. Red Flags */}
             <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-lg space-y-3.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-tertiary"></span>
                   <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">2. Red Flags Observed</h2>
                 </div>
-                <span className="font-label-sm text-label-sm text-outline">Select all</span>
               </div>
               <div className="flex flex-wrap gap-2">
                 {anomalyOptions.map(opt => (
                   <button key={opt.id} type="button" onClick={() => toggleAnomaly(opt.id)} className={`flex items-center gap-1.5 px-3 py-2 rounded-full font-label-md transition-all ${anomalies.includes(opt.id) ? 'bg-primary text-on-primary' : 'bg-surface-container-low text-on-surface-variant'}`}>
-                    <span className="material-symbols-outlined text-[16px]">{opt.icon}</span>
-                    <span>{opt.label}</span>
+                    <span className="material-symbols-outlined text-[16px]">{opt.icon}</span><span>{opt.label}</span>
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* 3. Location - SMART AUTO-FILL */}
             <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-lg space-y-4">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-secondary"></span>
                 <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">3. Purchase Location</h2>
               </div>
-              
-              {/* Auto-detect button */}
               <button type="button" onClick={detectLocation} disabled={locationLoading} className="w-full flex items-center justify-center gap-2 p-3.5 rounded-2xl bg-secondary-container/20 text-secondary font-label-md font-bold active:scale-95 transition-all disabled:opacity-50 border border-secondary-container/30">
                 <span className="material-symbols-outlined text-[20px]">{locationLoading ? 'hourglass_empty' : 'my_location'}</span>
                 <span>{locationLoading ? 'Detecting location...' : 'Auto-Detect & Fill Location'}</span>
               </button>
-
-              {/* Detected location card */}
               {currentLocation && (
                 <div className="bg-secondary-container/10 rounded-2xl p-3 border border-secondary-container">
                   <div className="flex items-start gap-2">
@@ -1462,19 +1244,12 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                   </div>
                   {state && (
                     <div className="mt-2 flex flex-wrap gap-2">
-                      <span className="px-2 py-1 rounded-full bg-secondary text-on-secondary font-label-sm font-bold">
-                        State: {state.charAt(0).toUpperCase() + state.slice(1)}
-                      </span>
-                      {marketSpot && (
-                        <span className="px-2 py-1 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-sm font-bold">
-                          Place: {marketSpot}
-                        </span>
-                      )}
+                      <span className="px-2 py-1 rounded-full bg-secondary text-on-secondary font-label-sm font-bold">State: {state.charAt(0).toUpperCase() + state.slice(1)}</span>
+                      {marketSpot && <span className="px-2 py-1 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-sm font-bold">Place: {marketSpot}</span>}
                     </div>
                   )}
                 </div>
               )}
-
               <div className="space-y-1.5">
                 <label className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold">State *</label>
                 <div className="relative flex items-center">
@@ -1492,20 +1267,16 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                   <span className="material-symbols-outlined absolute right-3.5 text-outline pointer-events-none text-[20px]">expand_more</span>
                 </div>
               </div>
-
               <div className="space-y-1.5">
                 <label className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold">Store / Marketplace *</label>
                 <div className="relative flex items-center">
                   <span className="material-symbols-outlined absolute left-3.5 text-outline text-[20px]">storefront</span>
                   <input value={marketSpot} onChange={(e) => setMarketSpot(e.target.value)} required className="w-full h-14 pl-11 pr-4 py-3 bg-surface-container-low text-on-surface rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary-container" placeholder="e.g. Idumota Market, Shop 42" />
                 </div>
-                <p className="font-body-sm text-body-sm text-on-surface-variant text-xs">
-                  {marketSpot ? '✓ Auto-filled from location. Edit if needed.' : 'Enter the specific shop or market name'}
-                </p>
+                <p className="font-body-sm text-body-sm text-on-surface-variant text-xs">{marketSpot ? '✓ Auto-filled from location. Edit if needed.' : 'Enter the specific shop or market name'}</p>
               </div>
             </div>
 
-            {/* 4. Photo Evidence */}
             <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-lg space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -1515,7 +1286,6 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 <span className="font-label-sm text-label-sm text-secondary font-bold">High Priority</span>
               </div>
               <p className="font-body-sm text-body-sm text-on-surface-variant">Upload clear photos of the product, packaging, and receipt.</p>
-              
               <div className="space-y-2">
                 <label className="w-full flex items-center justify-between p-4 rounded-2xl bg-surface-container-low active:scale-95 transition-all cursor-pointer">
                   <div className="flex items-center gap-3">
@@ -1530,7 +1300,6 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                   <input type="file" accept="image/*" onChange={handleReportImageUpload} className="hidden" />
                   <span className="material-symbols-outlined text-outline">chevron_right</span>
                 </label>
-
                 {uploadedImages.length > 0 && (
                   <div className="grid grid-cols-3 gap-2">
                     {uploadedImages.map((img, idx) => (
@@ -1546,7 +1315,6 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </div>
             </div>
 
-            {/* 5. Anonymous Toggle */}
             <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-lg space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-start gap-3">
@@ -1574,11 +1342,9 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               )}
             </div>
 
-            {/* Submit */}
             <div className="pt-2 space-y-3">
               <button type="submit" className="w-full h-14 rounded-2xl bg-tertiary text-on-tertiary font-headline-sm font-bold flex items-center justify-center gap-2 shadow-[0_8px_20px_rgba(119,0,13,0.3)] active:scale-95 transition-all">
-                <span className="material-symbols-outlined text-[22px]">send</span>
-                <span>Escalate to NAFDAC IED</span>
+                <span className="material-symbols-outlined text-[22px]">send</span><span>Escalate to NAFDAC IED</span>
               </button>
               <div className="flex items-center justify-center gap-2 text-on-surface-variant">
                 <span className="material-symbols-outlined text-[16px] text-secondary">verified_user</span>
@@ -1589,7 +1355,6 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         </div>
       </main>
 
-      {/* Success Modal */}
       {showSuccess && (
         <div className="fixed inset-0 z-[60] bg-inverse-surface/60 backdrop-blur-sm flex items-end justify-center">
           <div className="w-full max-w-[480px] bg-surface-container-lowest rounded-t-[32px] p-6 pb-10 space-y-4 shadow-2xl animate-fade-up">
@@ -1601,32 +1366,13 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               <h3 className="font-headline-md text-headline-md text-on-surface font-extrabold">Report Lodged</h3>
               <p className="font-body-md text-body-md text-on-surface-variant">Dossier <span className="font-bold text-primary">{ticketId}</span> queued for enforcement.</p>
             </div>
-            <div className="p-4 rounded-2xl bg-surface-container-low space-y-2">
-              <div className="flex justify-between items-center text-body-sm">
-                <span className="text-on-surface-variant">Target Agency</span>
-                <span className="font-bold text-on-surface">NAFDAC IED (Zone II)</span>
-              </div>
-              <div className="flex justify-between items-center text-body-sm">
-                <span className="text-on-surface-variant">Whistleblower Status</span>
-                <span className="font-bold text-secondary">Encrypted & Masked</span>
-              </div>
-              <div className="flex justify-between items-center text-body-sm">
-                <span className="text-on-surface-variant">Priority Response</span>
-                <span className="font-bold text-tertiary">Within 4 Hours</span>
-              </div>
-            </div>
-            <button onClick={closeSuccess} className="w-full h-14 rounded-2xl bg-primary-container text-on-primary font-headline-sm font-bold active:scale-95">
-              Done & Return to Safe Scanner
-            </button>
+            <button onClick={closeSuccess} className="w-full h-14 rounded-2xl bg-primary-container text-on-primary font-headline-sm font-bold active:scale-95">Done & Return to Safe Scanner</button>
           </div>
         </div>
       )}
     </div>
   );
 };
-
-
-
 
 // ============================================================================
 // HISTORY SCREEN
@@ -1641,9 +1387,7 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({ onVerify }) => {
 
   useEffect(() => {
     const saved = localStorage.getItem('confirmam_history');
-    if (saved) {
-      try { setHistory(JSON.parse(saved)); } catch (e) { console.error('Failed to parse history', e); }
-    }
+    if (saved) { try { setHistory(JSON.parse(saved)); } catch (e) { console.error('Failed to parse history', e); } }
   }, []);
 
   const clearHistory = () => {
@@ -1681,8 +1425,7 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({ onVerify }) => {
         </div>
         {history.length > 0 && (
           <button onClick={clearHistory} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-tertiary-fixed text-tertiary font-label-md text-label-md font-bold active:scale-95 transition-transform">
-            <span className="material-symbols-outlined text-[16px]">delete</span>
-            <span>Clear All</span>
+            <span className="material-symbols-outlined text-[16px]">delete</span><span>Clear All</span>
           </button>
         )}
       </div>
@@ -1711,9 +1454,7 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({ onVerify }) => {
                   </div>
                   <span className="font-label-sm text-label-sm text-outline block mt-1">{formatDate(item.timestamp)}</span>
                 </div>
-                <div className="shrink-0">
-                  <span className="material-symbols-outlined text-[20px] text-outline">chevron_right</span>
-                </div>
+                <div className="shrink-0"><span className="material-symbols-outlined text-[20px] text-outline">chevron_right</span></div>
               </div>
             );
           })}
@@ -1724,7 +1465,818 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({ onVerify }) => {
 };
 
 // ============================================================================
-// BOTTOM NAVIGATION
+// SIGN IN SCREEN
+// ============================================================================
+
+interface SignInScreenProps {
+  onSignIn: (profile: UserProfile) => void;
+  onGoToSignUp: () => void;
+  onBack: () => void;
+}
+
+const SignInScreen: React.FC<SignInScreenProps> = ({ onSignIn, onGoToSignUp, onBack }) => {
+  const [method, setMethod] = useState<'phone' | 'email'>('phone');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleLogin = () => {
+    setError(null);
+    if (method === 'phone' && !phone.trim()) { setError('Please enter your phone number'); return; }
+    if (method === 'email' && !email.trim()) { setError('Please enter your email'); return; }
+    if (!password.trim()) { setError('Please enter your password'); return; }
+    if (password.length < 6) { setError('Password must be at least 6 characters'); return; }
+
+    setLoading(true);
+    setTimeout(() => {
+      const mockProfile: UserProfile = {
+        fullName: method === 'phone' ? `User ${phone.slice(-4)}` : email.split('@')[0],
+        phone: method === 'phone' ? `+234 ${phone}` : '+234 803 ••• 4912',
+        email: method === 'email' ? email : 'user@confirmam.ng',
+        state: 'Lagos',
+        role: 'consumer',
+        scansVerified: 42,
+        fakesCaught: 3,
+        recallAlertsEnabled: true,
+        biometricEnabled: true,
+      };
+      localStorage.setItem('confirmam_user', JSON.stringify(mockProfile));
+      onSignIn(mockProfile);
+      setLoading(false);
+    }, 1200);
+  };
+
+  const triggerBiometric = () => {
+    setLoading(true);
+    setTimeout(() => {
+      const mockProfile: UserProfile = {
+        fullName: 'Chidubem Okafor',
+        phone: '+234 803 ••• 4912',
+        email: 'chidubem.o@gmail.com',
+        state: 'Lagos',
+        role: 'consumer',
+        scansVerified: 42,
+        fakesCaught: 3,
+        recallAlertsEnabled: true,
+        biometricEnabled: true,
+      };
+      localStorage.setItem('confirmam_user', JSON.stringify(mockProfile));
+      onSignIn(mockProfile);
+      setLoading(false);
+    }, 1500);
+  };
+
+  return (
+    <div className="min-h-screen bg-surface flex flex-col relative">
+      <header className="fixed top-0 w-full z-50 pt-safe bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+        <div className="h-16 px-space-md max-w-[480px] mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-space-xs">
+            <button onClick={onBack} className="w-11 h-11 -ml-2 rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-colors active:scale-95">
+              <ArrowLeft className="w-6 h-6" />
+            </button>
+            <h1 className="font-headline-sm text-headline-sm text-on-surface truncate">Sign In</h1>
+          </div>
+          <div className="flex items-center gap-space-xs">
+            <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm uppercase font-bold tracking-wider">Secure</span>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 flex flex-col relative w-full max-w-[480px] mx-auto px-space-md pt-16 bg-surface pb-safe">
+        <div className="flex flex-col w-full pb-8">
+          <div className="relative w-full overflow-hidden">
+            <div className="absolute -top-16 left-1/2 -translate-x-1/2 w-64 h-64 bg-primary-fixed-dim/30 rounded-full blur-3xl pointer-events-none"></div>
+            <div className="absolute top-28 right-0 w-40 h-40 bg-secondary-container/20 rounded-full blur-2xl pointer-events-none"></div>
+            <div className="relative flex flex-col items-center text-center pt-2 pb-6 px-space-xs">
+              <div className="relative mb-3">
+                <div className="w-16 h-16 rounded-3xl bg-surface-container-lowest shadow-md flex items-center justify-center relative">
+                  <div className="w-12 h-12 rounded-2xl bg-primary flex items-center justify-center text-on-primary shadow-sm">
+                    <span className="material-symbols-outlined text-[28px]" style={{ fontVariationSettings: "'FILL' 1" }}>verified_user</span>
+                  </div>
+                  <span className="absolute -bottom-1 -right-1 flex h-5 w-5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-secondary opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-5 w-5 bg-secondary text-on-secondary items-center justify-center text-[10px] font-bold">✓</span>
+                  </span>
+                </div>
+              </div>
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm uppercase font-bold tracking-wider mb-2">
+                <span className="w-2 h-2 rounded-full bg-secondary"></span><span>Nigeria Regulatory Shield</span>
+              </div>
+              <h2 className="font-headline-xl-mobile text-headline-xl-mobile text-on-surface tracking-tight mb-1">Welcome Back</h2>
+              <p className="font-body-md text-body-md text-on-surface-variant max-w-[340px]">Sign in to access your scanned products, verification logs, and community counterfeit reports.</p>
+            </div>
+          </div>
+
+          <div className="relative bg-surface-container-lowest rounded-3xl p-5 shadow-sm space-y-5">
+            <div className="p-1 rounded-2xl bg-surface-container-low flex items-center gap-1">
+              <button onClick={() => setMethod('phone')} className={`flex-1 py-2.5 rounded-xl font-label-lg text-label-lg font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 ${method === 'phone' ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}>
+                <span className="material-symbols-outlined text-[18px]">smartphone</span><span>Phone Number</span>
+              </button>
+              <button onClick={() => setMethod('email')} className={`flex-1 py-2.5 rounded-xl font-label-lg text-label-lg font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 ${method === 'email' ? 'bg-surface-container-lowest text-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}>
+                <span className="material-symbols-outlined text-[18px]">mail</span><span>Email Address</span>
+              </button>
+            </div>
+
+            <form className="space-y-3.5" onSubmit={(e) => { e.preventDefault(); handleLogin(); }}>
+              {method === 'phone' ? (
+                <div className="space-y-1.5">
+                  <label className="block font-label-md text-label-md text-on-surface-variant font-medium">Mobile Number</label>
+                  <div className="relative flex items-center rounded-2xl bg-surface-container-low focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container transition-all">
+                    <div className="flex items-center gap-1.5 pl-3.5 pr-2.5 py-3.5 text-on-surface select-none">
+                      <div className="w-6 h-4 rounded overflow-hidden flex shadow-xs shrink-0">
+                        <span className="w-1/3 h-full bg-[#008751]"></span>
+                        <span className="w-1/3 h-full bg-white"></span>
+                        <span className="w-1/3 h-full bg-[#008751]"></span>
+                      </div>
+                      <span className="font-label-lg text-label-lg font-bold text-on-surface">+234</span>
+                    </div>
+                    <div className="w-px h-6 bg-outline-variant/60 my-auto"></div>
+                    <input value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} className="w-full bg-transparent px-3 py-3.5 font-body-lg text-body-lg text-on-surface placeholder:text-outline outline-none" inputMode="numeric" placeholder="801 234 5678" />
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <label className="block font-label-md text-label-md text-on-surface-variant font-medium">Email Address</label>
+                  <div className="relative flex items-center rounded-2xl bg-surface-container-low focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container transition-all">
+                    <span className="pl-3.5 text-outline material-symbols-outlined text-[20px]">mail</span>
+                    <input value={email} onChange={(e) => setEmail(e.target.value)} className="w-full bg-transparent px-3 py-3.5 font-body-lg text-body-lg text-on-surface placeholder:text-outline outline-none" placeholder="amina.adebayo@gmail.com" type="email" />
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="block font-label-md text-label-md text-on-surface-variant font-medium">Password</label>
+                  <button type="button" className="font-label-md text-label-md text-primary font-semibold hover:underline">Forgot Password?</button>
+                </div>
+                <div className="relative flex items-center rounded-2xl bg-surface-container-low focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container transition-all">
+                  <span className="pl-3.5 text-outline material-symbols-outlined text-[20px]">lock</span>
+                  <input value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? 'text' : 'password'} className="w-full bg-transparent px-3 py-3.5 font-body-lg text-body-lg text-on-surface placeholder:text-outline outline-none" placeholder="Enter your secure password" />
+                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="px-3.5 py-2 text-outline hover:text-on-surface transition-colors flex items-center">
+                    <span className="material-symbols-outlined text-[20px]">{showPassword ? 'visibility_off' : 'visibility'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {error && (
+                <div className="bg-error-container text-on-error-container px-3 py-2 rounded-xl flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[18px]">error</span>
+                  <span className="font-body-sm text-body-sm">{error}</span>
+                </div>
+              )}
+
+              <div className="pt-2">
+                <button type="submit" disabled={loading} className="w-full py-4 px-6 rounded-2xl bg-primary-container hover:bg-primary active:scale-[0.98] text-on-primary font-headline-sm text-headline-sm shadow-md flex items-center justify-center gap-2 transition-all disabled:opacity-70">
+                  {loading ? (
+                    <><span className="material-symbols-outlined text-[20px] animate-spin">progress_activity</span><span>Validating credentials...</span></>
+                  ) : (
+                    <><span>Sign In</span><span className="material-symbols-outlined text-[20px]">arrow_forward</span></>
+                  )}
+                </button>
+              </div>
+            </form>
+
+            <button onClick={triggerBiometric} disabled={loading} className="w-full py-3 px-4 rounded-2xl bg-primary-fixed/60 hover:bg-primary-fixed active:scale-[0.98] text-on-primary-fixed flex items-center justify-center gap-2.5 transition-all disabled:opacity-70">
+              <span className="material-symbols-outlined text-[22px] text-primary" style={{ fontVariationSettings: "'FILL' 1" }}>fingerprint</span>
+              <span className="font-label-lg text-label-lg font-bold">Sign in with Face ID / Fingerprint</span>
+            </button>
+
+            <div className="relative flex items-center justify-center my-4">
+              <div className="w-full h-px bg-surface-container-high"></div>
+              <span className="absolute bg-surface-container-lowest px-3 font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Or continue with</span>
+            </div>
+
+            <div className="space-y-2.5">
+              <button className="w-full py-3 px-4 rounded-2xl bg-secondary/10 hover:bg-secondary/15 active:scale-[0.98] text-secondary flex items-center justify-between transition-all">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-xl bg-secondary flex items-center justify-center text-on-secondary shadow-xs">
+                    <span className="material-symbols-outlined text-[18px]">chat</span>
+                  </span>
+                  <span className="font-label-lg text-label-lg font-bold text-on-surface">Login with WhatsApp OTP</span>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-secondary text-on-secondary font-label-sm text-label-sm font-bold uppercase">Instant</span>
+              </button>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button className="py-3 px-3 rounded-2xl bg-surface-container-low hover:bg-surface-container active:scale-[0.98] flex items-center justify-center gap-2 transition-all">
+                  <svg className="w-4 h-4" viewBox="0 0 24 24">
+                    <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"></path>
+                    <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"></path>
+                    <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05"></path>
+                    <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" fill="#EA4335"></path>
+                  </svg>
+                  <span className="font-label-lg text-label-lg font-semibold text-on-surface">Google</span>
+                </button>
+                <button className="py-3 px-3 rounded-2xl bg-surface-container-low hover:bg-surface-container active:scale-[0.98] flex items-center justify-center gap-2 transition-all">
+                  <svg className="w-4 h-4 fill-current text-on-surface" viewBox="0 0 170 170">
+                    <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.16-1.9-14.42-6.08-3.69-3.04-7.66-7.85-11.91-14.43-6.19-9.59-11.04-20.76-14.56-33.51-3.52-12.75-5.28-24.3-5.28-34.66 0-14.54 3.75-26.68 11.26-36.42 7.51-9.74 17.07-14.77 28.69-15.09 4.35 0 9.29 1.15 14.81 3.44 5.52 2.29 9.38 3.5 11.58 3.63 1.74 0 5.86-1.3 12.37-3.9 6.51-2.6 11.97-3.69 16.38-3.26 12.19.98 21.84 5.43 28.94 13.36-10.66 6.42-15.89 15.34-15.68 26.76.22 9.03 3.65 16.59 10.3 22.68 6.64 6.09 14.54 9.57 23.68 10.44-2.18 6.53-4.8 13.1-7.87 19.72zM119.22 31.84c0-7.18 2.58-13.91 7.74-20.19 5.16-6.28 11.59-10.38 19.29-12.3 1.09 7.61-1.36 14.89-7.35 21.84-5.99 6.96-12.55 11.13-19.68 10.65z"></path>
+                  </svg>
+                  <span className="font-label-lg text-label-lg font-semibold text-on-surface">Apple</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-6 text-center">
+            <p className="font-body-md text-body-md text-on-surface-variant">
+              Don't have an account?
+              <button onClick={onGoToSignUp} className="font-label-lg text-label-lg text-primary font-bold hover:underline ml-1">Sign Up</button>
+            </p>
+          </div>
+
+          <div className="mt-6 mx-auto max-w-[360px] p-3 rounded-2xl bg-surface-container-low flex items-start gap-2.5">
+            <span className="material-symbols-outlined text-[18px] text-secondary shrink-0 mt-0.5" style={{ fontVariationSettings: "'FILL' 1" }}>gpp_good</span>
+            <p className="font-label-sm text-label-sm text-on-surface-variant leading-relaxed">End-to-end encrypted with NDPR (Nigeria Data Protection Regulation) compliance. Your verification records remain private and secure.</p>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+};
+
+// ============================================================================
+// SIGN UP SCREEN
+// ============================================================================
+
+interface SignUpScreenProps {
+  onSignUp: (profile: UserProfile) => void;
+  onGoToSignIn: () => void;
+  onBack: () => void;
+}
+
+const SignUpScreen: React.FC<SignUpScreenProps> = ({ onSignUp, onGoToSignIn, onBack }) => {
+  const [role, setRole] = useState<UserRole>('consumer');
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [state, setState] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [smsAlerts, setSmsAlerts] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const hasMinLength = password.length >= 8;
+  const hasNumber = /\d/.test(password);
+  const hasSpecial = /[!@#$%^&*(),.?":{}|<>]/.test(password);
+
+  const RuleItem: React.FC<{ id: string; isValid: boolean; label: string }> = ({ isValid, label }) => (
+    <div className={`flex items-center gap-2 transition-colors duration-150 ${isValid ? 'text-secondary font-bold' : 'text-on-surface-variant'}`}>
+      <span className="material-symbols-outlined text-[16px]" style={{ fontVariationSettings: isValid ? "'FILL' 1" : "'FILL' 0" }}>
+        {isValid ? 'check_circle' : 'radio_button_unchecked'}
+      </span>
+      <span className="font-body-sm text-body-sm">{label}</span>
+    </div>
+  );
+
+  const handleRegistration = () => {
+    setError(null);
+    if (!fullName.trim()) { setError('Please enter your full name'); return; }
+    if (!phone.trim() || phone.length < 10) { setError('Please enter a valid phone number'); return; }
+    if (!email.trim() || !email.includes('@')) { setError('Please enter a valid email'); return; }
+    if (!state) { setError('Please select your state'); return; }
+    if (!hasMinLength || !hasNumber || !hasSpecial) { setError('Password does not meet requirements'); return; }
+
+    setLoading(true);
+    setTimeout(() => {
+      const newProfile: UserProfile = {
+        fullName,
+        phone: `+234 ${phone}`,
+        email,
+        state,
+        role,
+        scansVerified: 0,
+        fakesCaught: 0,
+        recallAlertsEnabled: smsAlerts,
+        biometricEnabled: false,
+      };
+      localStorage.setItem('confirmam_user', JSON.stringify(newProfile));
+      onSignUp(newProfile);
+      setLoading(false);
+    }, 1400);
+  };
+
+  return (
+    <div className="min-h-screen bg-surface flex flex-col relative">
+      <header className="fixed top-0 w-full z-50 pt-safe bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+        <div className="h-16 px-space-md max-w-[480px] mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-space-xs">
+            <button onClick={onBack} className="w-11 h-11 -ml-2 rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-colors active:scale-95">
+              <ArrowLeft className="w-6 h-6" />
+            </button>
+            <h1 className="font-headline-sm text-headline-sm text-on-surface truncate">Sign Up</h1>
+          </div>
+          <div className="flex items-center gap-space-xs">
+            <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm uppercase font-bold tracking-wider">Secure</span>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 flex flex-col relative w-full max-w-[480px] mx-auto px-space-md pt-16 bg-surface pb-safe">
+        <div className="flex flex-col w-full pb-8">
+          <div className="flex flex-col items-center text-center mt-2 mb-6">
+            <div className="relative w-16 h-16 rounded-full bg-primary-fixed flex items-center justify-center mb-4 shadow-sm">
+              <span className="material-symbols-outlined text-primary text-[32px]" style={{ fontVariationSettings: "'FILL' 1" }}>verified_user</span>
+              <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-secondary text-on-secondary flex items-center justify-center text-[14px] shadow-sm">
+                <span className="material-symbols-outlined text-[14px]">shield</span>
+              </span>
+            </div>
+            <h2 className="font-headline-xl-mobile text-headline-xl-mobile text-on-surface tracking-tight mb-2">Create your account</h2>
+            <p className="font-body-md text-body-md text-on-surface-variant max-w-[340px]">Protect yourself and your family against counterfeit drugs and consumer goods.</p>
+          </div>
+
+          <div aria-label="Account Type" className="bg-surface-container-lowest rounded-3xl p-1.5 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] flex gap-1 mb-5">
+            <button onClick={() => setRole('consumer')} className={`flex-1 py-3 px-3 rounded-2xl flex items-center justify-center gap-2 transition-all duration-200 ${role === 'consumer' ? 'bg-primary-container text-on-primary shadow-sm' : 'bg-transparent text-on-surface-variant hover:bg-surface-container-low'}`}>
+              <span className="material-symbols-outlined text-[18px]">person</span><span className="font-label-lg text-label-lg font-bold">Individual</span>
+            </button>
+            <button onClick={() => setRole('merchant')} className={`flex-1 py-3 px-3 rounded-2xl flex items-center justify-center gap-2 transition-all duration-200 ${role === 'merchant' ? 'bg-primary-container text-on-primary shadow-sm' : 'bg-transparent text-on-surface-variant hover:bg-surface-container-low'}`}>
+              <span className="material-symbols-outlined text-[18px]">local_pharmacy</span><span className="font-label-lg text-label-lg font-bold">Pharmacist / Merchant</span>
+            </button>
+          </div>
+
+          <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); handleRegistration(); }}>
+            <div className="bg-surface-container-lowest rounded-3xl p-4 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)]">
+              <label className="block font-label-md text-label-md text-on-surface-variant mb-1 ml-1 font-bold">Full Legal Name</label>
+              <div className="flex items-center gap-3 bg-surface-container-low rounded-2xl px-3.5 py-3 transition-colors focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container">
+                <span className="material-symbols-outlined text-outline text-[20px]">badge</span>
+                <input value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full bg-transparent font-body-md text-body-md text-on-surface placeholder:text-outline focus:outline-none" placeholder="e.g. Chinedu Adebayo" required />
+              </div>
+            </div>
+
+            <div className="bg-surface-container-lowest rounded-3xl p-4 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)]">
+              <div className="flex items-center justify-between mb-1 ml-1">
+                <label className="font-label-md text-label-md text-on-surface-variant font-bold">Mobile Phone (for instant SMS code)</label>
+                <span className="font-label-sm text-label-sm text-secondary font-bold flex items-center gap-0.5">
+                  <span className="material-symbols-outlined text-[12px]">security</span>Verified via OTP
+                </span>
+              </div>
+              <div className="flex items-center gap-2 bg-surface-container-low rounded-2xl px-3.5 py-2.5 transition-colors focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container">
+                <div className="flex items-center gap-1.5 pr-2 border-r border-outline-variant/30 text-on-surface select-none">
+                  <span className="text-base leading-none">🇳🇬</span>
+                  <span className="font-label-lg text-label-lg font-bold text-on-surface">+234</span>
+                </div>
+                <input value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} className="w-full bg-transparent font-body-md text-body-md text-on-surface placeholder:text-outline focus:outline-none tracking-wide" maxLength={12} placeholder="803 123 4567" required type="tel" />
+              </div>
+            </div>
+
+            <div className="bg-surface-container-lowest rounded-3xl p-4 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)]">
+              <label className="block font-label-md text-label-md text-on-surface-variant mb-1 ml-1 font-bold">Email Address</label>
+              <div className="flex items-center gap-3 bg-surface-container-low rounded-2xl px-3.5 py-3 transition-colors focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container">
+                <span className="material-symbols-outlined text-outline text-[20px]">mail</span>
+                <input value={email} onChange={(e) => setEmail(e.target.value)} className="w-full bg-transparent font-body-md text-body-md text-on-surface placeholder:text-outline focus:outline-none" placeholder="chinedu@example.com" required type="email" />
+              </div>
+            </div>
+
+            <div className="bg-surface-container-lowest rounded-3xl p-4 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)]">
+              <div className="flex items-center justify-between mb-1 ml-1">
+                <label className="font-label-md text-label-md text-on-surface-variant font-bold">State of Residence</label>
+                <span className="font-label-sm text-label-sm text-primary font-bold">Localizes Market Alerts</span>
+              </div>
+              <div className="relative bg-surface-container-low rounded-2xl px-3.5 py-3 transition-colors focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container">
+                <div className="flex items-center gap-3">
+                  <span className="material-symbols-outlined text-outline text-[20px]">location_on</span>
+                  <select value={state} onChange={(e) => setState(e.target.value)} className="w-full bg-transparent font-body-md text-body-md text-on-surface focus:outline-none appearance-none cursor-pointer" required>
+                    <option value="" disabled>Select your primary state...</option>
+                    <option value="Lagos">Lagos State (Alaba / Idumota / Ikeja)</option>
+                    <option value="Abuja">Abuja FCT</option>
+                    <option value="Kano">Kano State (Sabon Gari)</option>
+                    <option value="Rivers">Rivers State (Port Harcourt)</option>
+                    <option value="Oyo">Oyo State (Ibadan)</option>
+                    <option value="Anambra">Anambra State (Onitsha Head Bridge)</option>
+                    <option value="Kaduna">Kaduna State</option>
+                    <option value="Delta">Delta State (Asaba / Warri)</option>
+                    <option value="Enugu">Enugu State</option>
+                    <option value="Edo">Edo State (Benin City)</option>
+                  </select>
+                  <span className="material-symbols-outlined text-outline pointer-events-none text-[20px]">expand_more</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-surface-container-lowest rounded-3xl p-4 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)]">
+              <label className="block font-label-md text-label-md text-on-surface-variant mb-1 ml-1 font-bold">Create Security Password</label>
+              <div className="flex items-center gap-3 bg-surface-container-low rounded-2xl px-3.5 py-3 transition-colors focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary-container mb-3">
+                <span className="material-symbols-outlined text-outline text-[20px]">lock</span>
+                <input value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? 'text' : 'password'} className="w-full bg-transparent font-body-md text-body-md text-on-surface placeholder:text-outline focus:outline-none" placeholder="••••••••••••" required />
+                <button type="button" onClick={() => setShowPassword(!showPassword)} className="text-outline hover:text-on-surface">
+                  <span className="material-symbols-outlined text-[20px]">{showPassword ? 'visibility_off' : 'visibility'}</span>
+                </button>
+              </div>
+              <div className="flex flex-col gap-1.5 pt-1 border-t border-surface-container-high">
+                <RuleItem id="rule-length" isValid={hasMinLength} label="At least 8 characters long" />
+                <RuleItem id="rule-number" isValid={hasNumber} label="Contains at least 1 numeric digit (0-9)" />
+                <RuleItem id="rule-special" isValid={hasSpecial} label="Contains 1 special character (!@#$%^&*)" />
+              </div>
+            </div>
+
+            <div className="bg-surface-container-lowest rounded-3xl p-4 shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] flex items-center justify-between gap-3 cursor-pointer" onClick={() => setSmsAlerts(!smsAlerts)}>
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-secondary-container text-on-secondary-container flex items-center justify-center flex-shrink-0 mt-0.5">
+                  <span className="material-symbols-outlined text-[20px]">notifications_active</span>
+                </div>
+                <div className="flex flex-col">
+                  <span className="font-label-lg text-label-lg font-bold text-on-surface">Instant Recall Alerts</span>
+                  <span className="font-body-sm text-body-sm text-on-surface-variant">Free SMS when fake batches or dangerous drugs hit your state.</span>
+                </div>
+              </div>
+              <div className={`w-12 h-7 rounded-full p-1 transition-colors duration-200 flex items-center flex-shrink-0 ${smsAlerts ? 'bg-primary-container' : 'bg-surface-container-highest'}`}>
+                <div className={`w-5 h-5 bg-on-primary rounded-full shadow-md transform transition-transform duration-200 ${smsAlerts ? 'translate-x-5' : 'translate-x-0'}`}></div>
+              </div>
+            </div>
+
+            {error && (
+              <div className="bg-error-container text-on-error-container px-3 py-2 rounded-xl flex items-center gap-2">
+                <span className="material-symbols-outlined text-[18px]">error</span>
+                <span className="font-body-sm text-body-sm">{error}</span>
+              </div>
+            )}
+
+            <div className="px-2 py-1">
+              <p className="font-body-sm text-body-sm text-on-surface-variant text-center leading-relaxed">
+                By continuing, you agree to our <a className="font-bold text-primary underline underline-offset-2" href="#terms">Terms of Service</a> and confirm adherence to <span className="font-bold text-on-surface">NDPR Privacy Standards</span> and <span className="font-bold text-on-surface">NAFDAC</span> consumer drug vigilance safeguards.
+              </p>
+            </div>
+
+            <button type="submit" disabled={loading} className="w-full py-4 px-6 rounded-2xl bg-primary-container text-on-primary shadow-[0_4px_14px_rgba(88,53,176,0.35)] flex items-center justify-center gap-2 hover:bg-primary active:scale-[0.98] transition-all disabled:opacity-70">
+              {loading ? (
+                <><span className="material-symbols-outlined text-[20px] animate-spin">progress_activity</span><span>Creating account...</span></>
+              ) : (
+                <><span className="font-headline-sm text-headline-sm font-bold">Create Account & Verify Phone</span><span className="material-symbols-outlined text-[20px]">arrow_forward</span></>
+              )}
+            </button>
+          </form>
+
+          <div className="flex items-center gap-3 my-5 px-4">
+            <div className="flex-1 h-px bg-surface-container-highest"></div>
+            <span className="font-label-sm text-label-sm uppercase tracking-wider text-outline font-bold">or quick register</span>
+            <div className="flex-1 h-px bg-surface-container-highest"></div>
+          </div>
+
+          <div className="flex flex-col gap-3">
+            <button className="w-full py-3.5 px-4 rounded-2xl bg-surface-container-lowest shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] flex items-center justify-between hover:bg-surface-container-low transition-colors active:scale-[0.99]">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-secondary-container text-on-secondary-container flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[22px]">chat</span>
+                </div>
+                <div className="flex flex-col text-left">
+                  <span className="font-label-lg text-label-lg font-bold text-on-surface">Instant WhatsApp Sign Up</span>
+                  <span className="font-body-sm text-body-sm text-on-surface-variant">Instant verify with your Nigerian SIM</span>
+                </div>
+              </div>
+              <span className="material-symbols-outlined text-outline text-[18px]">chevron_right</span>
+            </button>
+
+            <button className="w-full py-3.5 px-4 rounded-2xl bg-surface-container-lowest shadow-[0_8px_24px_-4px_rgba(88,53,176,0.06)] flex items-center justify-between hover:bg-surface-container-low transition-colors active:scale-[0.99]">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-surface-container text-primary flex items-center justify-center font-bold font-headline-sm">G</div>
+                <div className="flex flex-col text-left">
+                  <span className="font-label-lg text-label-lg font-bold text-on-surface">Continue with Google</span>
+                  <span className="font-body-sm text-body-sm text-on-surface-variant">Syncs verification history across devices</span>
+                </div>
+              </div>
+              <span className="material-symbols-outlined text-outline text-[18px]">chevron_right</span>
+            </button>
+          </div>
+
+          <div className="mt-8 text-center">
+            <p className="font-body-md text-body-md text-on-surface-variant">
+              Already have a verified account?
+              <button onClick={onGoToSignIn} className="font-headline-sm text-headline-sm text-primary font-bold ml-1 hover:underline">Sign In</button>
+            </p>
+          </div>
+
+          <div className="mt-8 pt-4 border-t border-surface-container-high flex items-center justify-center gap-4 text-outline select-none">
+            <div className="flex items-center gap-1 font-label-sm text-label-sm tracking-wider uppercase font-bold text-secondary">
+              <span className="material-symbols-outlined text-[15px]" style={{ fontVariationSettings: "'FILL' 1" }}>qr_code_2</span>NAFDAC Data Link
+            </div>
+            <span className="text-surface-container-highest">•</span>
+            <div className="flex items-center gap-1 font-label-sm text-label-sm tracking-wider uppercase font-bold text-on-surface-variant">
+              <span className="material-symbols-outlined text-[15px]">lock</span>256-Bit Encrypted
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+};
+
+// ============================================================================
+// PROFILE SCREEN
+// ============================================================================
+
+interface ProfileScreenProps {
+  user: UserProfile;
+  onUpdateUser: (user: UserProfile) => void;
+  onSignOut: () => void;
+  onNavigate: (screen: AppScreen) => void;
+}
+
+const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onUpdateUser, onSignOut, onNavigate }) => {
+  const [toast, setToast] = useState<{ message: string; icon: string } | null>(null);
+  const [cacheSyncing, setCacheSyncing] = useState(false);
+
+  const showToast = (message: string, icon: string = 'check_circle') => {
+    setToast({ message, icon });
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const toggleRecall = () => {
+    const updated = { ...user, recallAlertsEnabled: !user.recallAlertsEnabled };
+    onUpdateUser(updated);
+    showToast(updated.recallAlertsEnabled ? 'WhatsApp & SMS Recall Alerts Enabled' : 'Recall Alerts Muted', updated.recallAlertsEnabled ? 'check_circle' : 'notifications_off');
+  };
+
+  const toggleBiometric = () => {
+    const updated = { ...user, biometricEnabled: !user.biometricEnabled };
+    onUpdateUser(updated);
+    showToast(updated.biometricEnabled ? 'Biometric Authentication Enabled' : 'Biometrics Disabled', updated.biometricEnabled ? 'check_circle' : 'fingerprint');
+  };
+
+  const handleCacheUpdate = () => {
+    setCacheSyncing(true);
+    setTimeout(() => {
+      setCacheSyncing(false);
+      showToast('NAFDAC Database Cache updated to today', 'verified');
+    }, 1200);
+  };
+
+  const handleSignOut = () => {
+    if (window.confirm('Are you sure you want to sign out?')) {
+      localStorage.removeItem('confirmam_user');
+      onSignOut();
+    }
+  };
+
+  const handleDeleteAccount = () => {
+    if (window.confirm('This will permanently delete your account and all data. This action cannot be undone. Continue?')) {
+      localStorage.removeItem('confirmam_user');
+      localStorage.removeItem('confirmam_history');
+      onSignOut();
+    }
+  };
+
+  return (
+    <div className="flex flex-col w-full pb-6 space-y-4">
+      {/* Profile Header Card */}
+      <div className="w-full bg-surface-container-lowest rounded-3xl p-5 shadow-[0px_8px_24px_-4px_rgba(88,53,176,0.06)] relative overflow-hidden">
+        <div className="absolute -right-12 -top-12 w-36 h-36 rounded-full bg-primary-fixed/40 blur-2xl pointer-events-none"></div>
+        <div className="flex items-start gap-4 relative z-10">
+          <div className="relative shrink-0">
+            <div className="w-16 h-16 rounded-2xl overflow-hidden shadow-sm bg-surface-container flex items-center justify-center">
+              <span className="material-symbols-outlined text-primary text-[40px]">person</span>
+            </div>
+            <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-secondary text-on-secondary flex items-center justify-center shadow-sm">
+              <span className="material-symbols-outlined text-[14px]" style={{ fontVariationSettings: "'FILL' 1" }}>verified</span>
+            </div>
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <h1 className="font-headline-sm text-headline-sm text-on-surface font-bold tracking-tight truncate">{user.fullName}</h1>
+            </div>
+            <p className="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-1.5 mt-0.5">
+              <span className="material-symbols-outlined text-[14px]">phone_iphone</span>
+              <span>{user.phone}</span>
+            </p>
+            <p className="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-1.5">
+              <span className="material-symbols-outlined text-[14px]">mail</span>
+              <span className="truncate">{user.email}</span>
+            </p>
+          </div>
+          <button onClick={() => onNavigate('profile')} className="w-8 h-8 rounded-full bg-surface-container-low text-primary flex items-center justify-center active:scale-95 transition-transform shrink-0">
+            <span className="material-symbols-outlined text-[18px]">edit</span>
+          </button>
+        </div>
+
+        <div className="mt-4 pt-3.5 flex items-center justify-between bg-primary-fixed/50 rounded-2xl px-3.5 py-2">
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded-full bg-primary-container text-on-primary flex items-center justify-center">
+              <span className="material-symbols-outlined text-[13px]" style={{ fontVariationSettings: "'FILL' 1" }}>shield_with_heart</span>
+            </div>
+            <span className="font-label-md text-label-md text-on-primary-fixed font-bold">
+              {user.role === 'merchant' ? 'Licensed Pharmacist' : 'Community Vigilance Scout'} • Tier 2
+            </span>
+          </div>
+          <span className="font-label-sm text-label-sm text-primary font-bold uppercase tracking-wider bg-surface-container-lowest px-2 py-0.5 rounded-full shadow-xs">Top 5%</span>
+        </div>
+      </div>
+
+      {/* Verification Stats Row */}
+      <div className="grid grid-cols-3 gap-2.5">
+        <div className="bg-surface-container-lowest rounded-2xl p-3 shadow-[0px_4px_16px_rgba(88,53,176,0.04)] flex flex-col items-center text-center">
+          <div className="w-7 h-7 rounded-full bg-secondary-container text-on-secondary-container flex items-center justify-center mb-1.5">
+            <span className="material-symbols-outlined text-[16px]" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+          </div>
+          <span className="font-headline-md text-headline-md text-on-surface font-extrabold leading-none">{user.scansVerified}</span>
+          <span className="font-label-sm text-label-sm text-on-surface-variant mt-1 leading-tight">Scans Verified</span>
+        </div>
+        <div className="bg-surface-container-lowest rounded-2xl p-3 shadow-[0px_4px_16px_rgba(88,53,176,0.04)] flex flex-col items-center text-center">
+          <div className="w-7 h-7 rounded-full bg-error-container text-error flex items-center justify-center mb-1.5">
+            <span className="material-symbols-outlined text-[16px]" style={{ fontVariationSettings: "'FILL' 1" }}>gpp_bad</span>
+          </div>
+          <span className="font-headline-md text-headline-md text-tertiary-container font-extrabold leading-none">{user.fakesCaught}</span>
+          <span className="font-label-sm text-label-sm text-on-surface-variant mt-1 leading-tight">Fakes Caught</span>
+        </div>
+        <div className="bg-surface-container-lowest rounded-2xl p-3 shadow-[0px_4px_16px_rgba(88,53,176,0.04)] flex flex-col items-center text-center">
+          <div className="w-7 h-7 rounded-full bg-primary-fixed text-primary flex items-center justify-center mb-1.5">
+            <span className="material-symbols-outlined text-[16px]" style={{ fontVariationSettings: "'FILL' 1" }}>volunteer_activism</span>
+          </div>
+          <span className="font-headline-md text-headline-md text-primary font-extrabold leading-none">₦0</span>
+          <span className="font-label-sm text-label-sm text-on-surface-variant mt-1 leading-tight">Toll-Free Cost</span>
+        </div>
+      </div>
+
+      {/* Safety & Watch Preferences */}
+      <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0px_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-xl bg-primary-fixed flex items-center justify-center text-primary">
+              <span className="material-symbols-outlined text-[16px]">tune</span>
+            </div>
+            <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">Safety & Watch Focus</h2>
+          </div>
+          <span className="font-label-sm text-label-sm text-secondary bg-secondary-container px-2 py-0.5 rounded-full uppercase font-bold tracking-wider">Active</span>
+        </div>
+
+        <div className="bg-surface-container-low rounded-2xl p-3.5 flex items-start gap-3">
+          <div className="w-8 h-8 rounded-full bg-surface-container-lowest text-primary flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+            <span className="material-symbols-outlined text-[18px]">location_on</span>
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between">
+              <span className="font-label-md text-label-md text-on-surface font-bold">Active Alert Location</span>
+              <button className="font-label-sm text-label-sm text-primary font-bold hover:underline">Change</button>
+            </div>
+            <p className="font-body-md text-body-md text-on-surface font-semibold mt-0.5">{user.state} State</p>
+            <p className="font-body-sm text-body-sm text-on-surface-variant truncate">Localized market watch corridors</p>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between py-1">
+          <div className="flex items-center gap-3 pr-2">
+            <div className="w-8 h-8 rounded-full bg-surface-container-low text-secondary flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[18px]">chat</span>
+            </div>
+            <div>
+              <p className="font-label-lg text-label-lg text-on-surface font-bold leading-tight">Recall Notifications</p>
+              <p className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Instant WhatsApp + SMS alerts</p>
+            </div>
+          </div>
+          <button onClick={toggleRecall} className={`w-12 h-7 rounded-full p-1 transition-colors duration-200 ease-in-out shrink-0 relative focus:outline-none ${user.recallAlertsEnabled ? 'bg-primary' : 'bg-surface-container-highest'}`}>
+            <span className={`block w-5 h-5 bg-surface-container-lowest rounded-full shadow-md transform transition-transform duration-200 ease-in-out ${user.recallAlertsEnabled ? 'translate-x-5' : 'translate-x-0'}`}></span>
+          </button>
+        </div>
+
+        <div className="bg-surface-container-low rounded-2xl p-3.5 space-y-2.5">
+          <div className="flex items-start justify-between">
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-secondary text-[20px]">offline_pin</span>
+              <span className="font-label-md text-label-md text-on-surface font-bold">Offline NAFDAC Registry</span>
+            </div>
+            <span className="font-label-sm text-label-sm text-on-surface-variant">Synced yesterday</span>
+          </div>
+          <div className="flex items-center justify-between text-on-surface-variant">
+            <p className="font-body-sm text-body-sm text-on-surface">
+              <strong className="font-bold text-on-surface">8,949</strong> products stored locally for zero-data market checking.
+            </p>
+          </div>
+          <button onClick={handleCacheUpdate} disabled={cacheSyncing} className="w-full h-10 bg-surface-container-lowest text-primary rounded-xl font-label-md text-label-md font-bold flex items-center justify-center gap-1.5 shadow-xs hover:bg-primary-fixed/30 active:scale-[0.98] transition-all disabled:opacity-70">
+            <span className={`material-symbols-outlined text-[16px] ${cacheSyncing ? 'animate-spin' : ''}`}>{cacheSyncing ? 'progress_activity' : 'sync'}</span>
+            <span>{cacheSyncing ? 'Syncing 8,949 NAFDAC Records...' : 'Update Local Cache (12 MB)'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* History & Activity Links */}
+      <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0px_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-2">
+        <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold mb-3">Activity & Records</h2>
+        <button onClick={() => onNavigate('history')} className="w-full flex items-center justify-between p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container transition-colors group text-left">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-surface-container-lowest text-primary flex items-center justify-center shadow-xs">
+              <span className="material-symbols-outlined text-[20px]">receipt_long</span>
+            </div>
+            <div>
+              <span className="font-label-lg text-label-lg text-on-surface font-bold group-hover:text-primary transition-colors block">My Verification Logbook</span>
+              <span className="font-body-sm text-body-sm text-on-surface-variant">{user.scansVerified} items scanned & verified</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-secondary"></span>
+            <span className="material-symbols-outlined text-on-surface-variant group-hover:translate-x-0.5 transition-transform text-[20px]">chevron_right</span>
+          </div>
+        </button>
+
+        <button onClick={() => onNavigate('report')} className="w-full flex items-center justify-between p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container transition-colors group text-left">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-surface-container-lowest text-tertiary-container flex items-center justify-center shadow-xs">
+              <span className="material-symbols-outlined text-[20px]">policy</span>
+            </div>
+            <div>
+              <span className="font-label-lg text-label-lg text-on-surface font-bold group-hover:text-tertiary transition-colors block">NAFDAC Investigation Filings</span>
+              <span className="font-body-sm text-body-sm text-on-surface-variant">2 cases currently pending review</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="px-1.5 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm font-bold">2 Active</span>
+            <span className="material-symbols-outlined text-on-surface-variant group-hover:translate-x-0.5 transition-transform text-[20px]">chevron_right</span>
+          </div>
+        </button>
+
+        <button className="w-full flex items-center justify-between p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container transition-colors group text-left">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-surface-container-lowest text-secondary flex items-center justify-center shadow-xs">
+              <span className="material-symbols-outlined text-[20px]">bookmark</span>
+            </div>
+            <div>
+              <span className="font-label-lg text-label-lg text-on-surface font-bold group-hover:text-secondary transition-colors block">Saved Safe Medications</span>
+              <span className="font-body-sm text-body-sm text-on-surface-variant">7 frequent family essentials</span>
+            </div>
+          </div>
+          <span className="material-symbols-outlined text-on-surface-variant group-hover:translate-x-0.5 transition-transform text-[20px]">chevron_right</span>
+        </button>
+      </div>
+
+      {/* Security & Support Section */}
+      <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0px_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-3.5">
+        <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">Security & Support</h2>
+
+        <div className="flex items-center justify-between py-1">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-surface-container-low text-primary flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[18px]">fingerprint</span>
+            </div>
+            <div>
+              <p className="font-label-lg text-label-lg text-on-surface font-bold">Biometric Face / Touch ID</p>
+              <p className="font-body-sm text-body-sm text-on-surface-variant">Unlock app & sign reports securely</p>
+            </div>
+          </div>
+          <button onClick={toggleBiometric} className={`w-12 h-7 rounded-full p-1 transition-colors duration-200 ease-in-out shrink-0 relative focus:outline-none ${user.biometricEnabled ? 'bg-primary' : 'bg-surface-container-highest'}`}>
+            <span className={`block w-5 h-5 bg-surface-container-lowest rounded-full shadow-md transform transition-transform duration-200 ease-in-out ${user.biometricEnabled ? 'translate-x-5' : 'translate-x-0'}`}></span>
+          </button>
+        </div>
+
+        <div className="h-[1px] bg-surface-container-high w-full"></div>
+
+        <a href="tel:08006233221" className="flex items-center justify-between p-2.5 rounded-2xl hover:bg-surface-container-low transition-colors">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[18px]">support_agent</span>
+            </div>
+            <div>
+              <p className="font-label-lg text-label-lg text-on-surface font-bold">NAFDAC Hotline & Support</p>
+              <p className="font-body-sm text-body-sm text-on-surface-variant">Toll-free 0800-1-NAFDAC (623322)</p>
+            </div>
+          </div>
+          <span className="material-symbols-outlined text-secondary text-[20px]">call</span>
+        </a>
+
+        <button onClick={() => showToast('Generating signed PDF summary...', 'download_done')} className="w-full flex items-center justify-between p-2.5 rounded-2xl hover:bg-surface-container-low transition-colors text-left">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-surface-container-low text-primary flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[18px]">picture_as_pdf</span>
+            </div>
+            <div>
+              <p className="font-label-lg text-label-lg text-on-surface font-bold">Export Verification History (PDF)</p>
+              <p className="font-body-sm text-body-sm text-on-surface-variant">For clinical records or disputes</p>
+            </div>
+          </div>
+          <span className="material-symbols-outlined text-primary text-[20px]">download</span>
+        </button>
+      </div>
+
+      {/* Sign Out & Danger Zone */}
+      <div className="bg-surface-container-lowest rounded-3xl p-5 shadow-[0px_8px_24px_-4px_rgba(88,53,176,0.06)] space-y-3">
+        <button onClick={handleSignOut} className="w-full h-12 bg-surface-container-low text-on-surface hover:bg-surface-container-high active:scale-[0.98] transition-all rounded-2xl font-label-lg text-label-lg font-bold flex items-center justify-center gap-2">
+          <span className="material-symbols-outlined text-[20px] text-on-surface-variant">logout</span>
+          <span>Sign Out of ConfirmAm</span>
+        </button>
+        <div className="text-center pt-1">
+          <button onClick={handleDeleteAccount} className="font-label-sm text-label-sm text-error font-semibold hover:underline tracking-wide uppercase">
+            Delete Account & Anonymize Data
+          </button>
+        </div>
+      </div>
+
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-24 left-1/2 transform -translate-x-1/2 w-[90%] max-w-[420px] bg-inverse-surface text-inverse-on-surface px-4 py-3 rounded-2xl shadow-xl flex items-center justify-between gap-3 z-50 animate-fade-up">
+          <div className="flex items-center gap-2.5">
+            <span className="material-symbols-outlined text-secondary-container text-[20px]">{toast.icon}</span>
+            <span className="font-body-sm text-body-sm font-semibold">{toast.message}</span>
+          </div>
+          <button onClick={() => setToast(null)} className="text-inverse-on-surface/70 hover:text-inverse-on-surface">
+            <span className="material-symbols-outlined text-[16px]">close</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ============================================================================
+// BOTTOM NAVIGATION (5 tabs)
 // ============================================================================
 
 const BottomNav: React.FC<{ activePath: string; onNavigate: (path: string) => void }> = ({ activePath, onNavigate }) => {
@@ -1733,15 +2285,16 @@ const BottomNav: React.FC<{ activePath: string; onNavigate: (path: string) => vo
     { path: 'history', label: 'History', icon: History },
     { path: 'report', label: 'Report', icon: Megaphone },
     { path: 'directory', label: 'Directory', icon: BookOpen },
+    { path: 'account', label: 'Account', icon: Keyboard },
   ];
   return (
     <nav className="fixed bottom-0 w-full z-50 pb-safe bg-surface/85 backdrop-blur-xl shadow-[0_-4px_20px_rgba(88,53,176,0.06)]">
-      <div className="max-w-[480px] mx-auto h-20 px-space-sm flex items-center justify-around">
+      <div className="max-w-[480px] mx-auto h-20 px-space-xs flex items-center justify-around">
         {items.map((item) => {
           const isActive = item.path === activePath;
           const Icon = item.icon;
           return (
-            <button key={item.path} onClick={() => onNavigate(item.path)} className={`flex flex-col items-center justify-center w-16 h-14 rounded-2xl transition-colors ${isActive ? 'text-primary font-semibold' : 'text-on-surface-variant hover:text-on-surface'}`}>
+            <button key={item.path} onClick={() => onNavigate(item.path)} className={`flex flex-col items-center justify-center min-w-[60px] h-14 rounded-2xl transition-colors ${isActive ? 'text-primary font-semibold' : 'text-on-surface-variant hover:text-on-surface'}`}>
               <Icon className="w-6 h-6" />
               <span className="font-label-md text-label-md mt-0.5">{item.label}</span>
             </button>
@@ -1762,6 +2315,15 @@ function App() {
   const [processingStage, setProcessingStage] = useState<ProcessingStage>('analyzing');
   const [currentSource, setCurrentSource] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
+  const [user, setUser] = useState<UserProfile | null>(null);
+
+  // Load user from localStorage on mount
+  useEffect(() => {
+    const saved = localStorage.getItem('confirmam_user');
+    if (saved) {
+      try { setUser(JSON.parse(saved)); } catch (e) { console.error('Failed to parse user', e); }
+    }
+  }, []);
 
   const handleNavigate = useCallback((screen: AppScreen) => {
     setCurrentScreen(screen);
@@ -1848,16 +2410,39 @@ function App() {
     runVerification(input, 'home');
   }, [runVerification]);
 
+  const handleSignIn = (profile: UserProfile) => {
+    setUser(profile);
+    setCurrentScreen('profile');
+  };
+
+  const handleSignOut = () => {
+    setUser(null);
+    setCurrentScreen('signin');
+  };
+
+  const handleUpdateUser = (updated: UserProfile) => {
+    setUser(updated);
+    localStorage.setItem('confirmam_user', JSON.stringify(updated));
+  };
+
   const handleBottomNav = useCallback((path: string) => {
     if (path === 'verify') setCurrentScreen('home');
     else if (path === 'report') setCurrentScreen('report');
     else if (path === 'history') setCurrentScreen('history');
     else if (path === 'directory') setCurrentScreen('home');
-  }, []);
+    else if (path === 'account') {
+      if (user) setCurrentScreen('profile');
+      else setCurrentScreen('signin');
+    }
+  }, [user]);
 
   useEffect(() => {
     if (error) { const timer = setTimeout(() => setError(null), 5000); return () => clearTimeout(timer); }
   }, [error]);
+
+  const showHeader = currentScreen === 'home';
+  const showBottomNav = currentScreen === 'home' || currentScreen === 'report' || currentScreen === 'history' || currentScreen === 'profile';
+  const activeNavPath = currentScreen === 'report' ? 'report' : currentScreen === 'history' ? 'history' : currentScreen === 'profile' ? 'account' : 'verify';
 
   return (
     <div className="relative min-h-screen w-full bg-surface">
@@ -1870,7 +2455,7 @@ function App() {
         </div>
       )}
 
-      {currentScreen === 'home' && (
+      {showHeader && (
         <header className="fixed top-0 w-full z-50 pt-safe bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
           <div className="h-16 px-space-md max-w-[480px] mx-auto flex items-center justify-between">
             <div className="flex items-center gap-space-sm">
@@ -1887,15 +2472,15 @@ function App() {
                 <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse"></span>
                 <span>Live DB</span>
               </div>
-              <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center">
-                <span className="material-symbols-outlined text-on-primary text-[18px]">person</span>
-              </div>
+              <button onClick={() => user ? setCurrentScreen('profile') : setCurrentScreen('signin')} className="w-9 h-9 rounded-full bg-primary-fixed flex items-center justify-center text-on-primary-fixed hover:bg-primary-fixed-dim transition-colors active:scale-95 shadow-sm">
+                <span className="material-symbols-outlined text-[20px]">person</span>
+              </button>
             </div>
           </div>
         </header>
       )}
 
-      <main className={`flex-1 flex flex-col relative w-full max-w-[480px] mx-auto px-space-md ${currentScreen === 'home' ? 'pt-16 pb-24 bg-surface' : currentScreen === 'report' || currentScreen === 'history' ? 'pt-20 pb-24 bg-surface' : ''}`}>
+      <main className={`flex-1 flex flex-col relative w-full max-w-[480px] mx-auto px-space-md ${currentScreen === 'home' ? 'pt-16 pb-24 bg-surface' : currentScreen === 'report' || currentScreen === 'history' || currentScreen === 'profile' ? 'pt-20 pb-24 bg-surface' : ''}`}>
         {currentScreen === 'home' && <HomeHub onNavigate={handleNavigate} onVerify={handleHomeVerify} />}
         {currentScreen === 'camera' && <CameraCapture onCapture={handleImageCapture} onBack={() => handleNavigate('home')} />}
         {currentScreen === 'manual' && <ManualCheck onSubmit={(n) => runVerification({ nafdacNumber: n }, 'manual')} onBack={() => handleNavigate('home')} />}
@@ -1904,9 +2489,12 @@ function App() {
         {currentScreen === 'results' && verificationResult && <ResultsDashboard result={verificationResult} onNavigate={handleNavigate} onRescan={() => { setVerificationResult(null); setCurrentScreen('home'); }} />}
         {currentScreen === 'report' && <ReportScreen onBack={() => handleNavigate('home')} />}
         {currentScreen === 'history' && <HistoryScreen onVerify={handleHomeVerify} />}
+        {currentScreen === 'profile' && user && <ProfileScreen user={user} onUpdateUser={handleUpdateUser} onSignOut={handleSignOut} onNavigate={handleNavigate} />}
+        {currentScreen === 'signin' && <SignInScreen onSignIn={handleSignIn} onGoToSignUp={() => setCurrentScreen('signup')} onBack={() => handleNavigate('home')} />}
+        {currentScreen === 'signup' && <SignUpScreen onSignUp={handleSignIn} onGoToSignIn={() => setCurrentScreen('signin')} onBack={() => handleNavigate('home')} />}
       </main>
 
-      {(currentScreen === 'home' || currentScreen === 'report' || currentScreen === 'history') && <BottomNav activePath={currentScreen === 'report' ? 'report' : currentScreen === 'history' ? 'history' : 'verify'} onNavigate={handleBottomNav} />}
+      {showBottomNav && <BottomNav activePath={activeNavPath} onNavigate={handleBottomNav} />}
     </div>
   );
 }
