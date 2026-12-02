@@ -1,111 +1,71 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
+const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string) || '';
+const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string) || '';
 
-if (!supabaseUrl || !supabaseAnonKey) {
-  throw new Error('Missing Supabase environment variables. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to Vercel.');
+// Safe mode: if env vars are missing, create a mock client that won't crash
+let supabase: SupabaseClient;
+
+if (supabaseUrl && supabaseAnonKey) {
+  supabase = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      storage: localStorage,
+      storageKey: 'confirmam-auth-token',
+    },
+  });
+} else {
+  // MOCK CLIENT — app will work but auth won't persist
+  console.warn('⚠️ Supabase not configured. Running in offline mode.');
+  supabase = {
+    auth: {
+      getUser: async () => ({ data: { user: null }, error: null }),
+      getSession: async () => ({ data: { session: null }, error: null }),
+      signInWithPassword: async () => ({ data: { user: null }, error: { message: 'Supabase not configured' } }),
+      signUp: async () => ({ data: { user: null }, error: { message: 'Supabase not configured' } }),
+      signInWithOAuth: async () => ({ error: { message: 'Supabase not configured' } }),
+      signInWithOtp: async () => ({ error: { message: 'Supabase not configured' } }),
+      verifyOtp: async () => ({ data: { user: null }, error: { message: 'Supabase not configured' } }),
+      signOut: async () => ({ error: null }),
+      onAuthStateChange: (_cb: any) => ({ data: { subscription: { unsubscribe: () => {} } } }),
+    },
+    from: (table: string) => ({
+      select: () => ({ eq: () => ({ single: async () => ({ data: null, error: null }) }), order: () => ({ limit: async () => ({ data: [], error: null }) }) }),
+      insert: async () => ({ select: () => ({ single: async () => ({ data: null, error: null }) }) }),
+      update: () => ({ eq: () => ({ select: () => ({ single: async () => ({ data: null, error: null }) }) }) }),
+      delete: () => ({ eq: async () => ({ error: null }) }),
+    }),
+  } as any;
 }
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-    storage: localStorage,
-    storageKey: 'confirmam-auth-token',
-  },
-});
+export { supabase };
 
-// Helper: Get current user
 export const getCurrentUser = async () => {
   const { data: { user } } = await supabase.auth.getUser();
   return user;
 };
 
-// Helper: Get user profile
 export const getProfile = async (userId: string) => {
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', userId)
-    .single();
-  
+  const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).single();
   if (error) throw error;
   return data;
 };
 
-// Helper: Update profile
-export const updateProfile = async (userId: string, updates: Partial<{
-  full_name: string;
-  phone: string;
-  email: string;
-  state: string;
-  role: string;
-  recall_alerts_enabled: boolean;
-  biometric_enabled: boolean;
-}>) => {
-  const { data, error } = await supabase
-    .from('profiles')
-    .update(updates)
-    .eq('id', userId)
-    .select()
-    .single();
-  
+export const updateProfile = async (userId: string, updates: any) => {
+  const { data, error } = await supabase.from('profiles').update(updates).eq('id', userId).select().single();
   if (error) throw error;
   return data;
 };
 
-// Helper: Save verification to history
-export const saveVerification = async (userId: string, record: {
-  input: string;
-  input_type: 'nafdac' | 'barcode';
-  product_name: string;
-  status: 'safe' | 'warning' | 'counterfeit' | 'pending';
-  confidence: number;
-}) => {
-  const { data, error } = await supabase
-    .from('verification_history')
-    .insert([{ user_id: userId, ...record }])
-    .select()
-    .single();
-  
+export const saveVerification = async (userId: string, record: any) => {
+  const { data, error } = await supabase.from('verification_history').insert([{ user_id: userId, ...record }]).select().single();
   if (error) throw error;
   return data;
 };
 
-// Helper: Get user's verification history
 export const getHistory = async (userId: string, limit = 50) => {
-  const { data, error } = await supabase
-    .from('verification_history')
-    .select('*')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false })
-    .limit(limit);
-  
+  const { data, error } = await supabase.from('verification_history').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(limit);
   if (error) throw error;
   return data || [];
-};
-
-// Helper: Submit counterfeit report
-export const submitReport = async (userId: string | null, report: {
-  ticket_id: string;
-  product_name: string;
-  nafdac_number?: string;
-  anomalies?: string[];
-  state?: string;
-  market_spot?: string;
-  location_lat?: number;
-  location_lng?: number;
-  location_address?: string;
-  is_anonymous: boolean;
-  whistle_phone?: string;
-}) => {
-  const { data, error } = await supabase
-    .from('reports')
-    .insert([{ user_id: userId, ...report }])
-    .select()
-    .single();
-  
-  if (error) throw error;
-  return data;
 };
