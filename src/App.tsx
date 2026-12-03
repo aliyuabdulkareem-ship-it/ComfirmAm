@@ -893,6 +893,8 @@ const ReportScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 // ============================================================================
 
 
+
+
 const HistoryScreen: React.FC<{ onVerify: (i: VerificationInput) => void }> = ({ onVerify }) => {
   const [hist, setHist] = useState<any[]>([]);
   const [filter, setFilter] = useState<'all' | 'safe' | 'counterfeit' | 'warning'>('all');
@@ -902,13 +904,26 @@ const HistoryScreen: React.FC<{ onVerify: (i: VerificationInput) => void }> = ({
     (async () => {
       setLoading(true);
       const { data: { user } } = await supabase.auth.getUser();
-      if (user) { const r = await getHistory(user.id); setHist(r || []); }
-      else { const l = localStorage.getItem('confirmam_history'); if(l) setHist(JSON.parse(l)); }
+      
+      if (user) {
+        // Fetch from Supabase (user-specific)
+        const r = await getHistory(user.id);
+        setHist(r || []);
+      } else {
+        // Fallback to localStorage
+        const l = localStorage.getItem('confirmam_history');
+        if(l) setHist(JSON.parse(l));
+      }
       setLoading(false);
     })();
   }, []);
 
   const filteredHist = hist.filter(h => filter === 'all' || h.status === filter);
+
+  // ... rest of component (filter buttons, rendering) ...
+};
+
+
 
   const getStatusIcon = (status: string) => {
     switch (status) {
@@ -981,13 +996,27 @@ const HistoryScreen: React.FC<{ onVerify: (i: VerificationInput) => void }> = ({
 // PROFILE SCREEN
 // ============================================================================
 
+
+
+
 const ProfileScreen: React.FC<{ 
   user: UserProfile; 
   onUpdate: (u: UserProfile) => void; 
-  onSignOut: () => void; 
+  onSignOut: () => void; // This now calls handleSignOut from App
   onNav: (s: AppScreen) => void; 
   onOpenLegal: (t: LegalType) => void 
 }> = ({ user, onUpdate, onSignOut, onNav, onOpenLegal }) => {
+  
+  const signOut = async () => { 
+    if(window.confirm('Sign out?')) { 
+      await onSignOut(); // This will trigger the auth state change
+    } 
+  };
+
+  // ... rest of component ...
+};
+
+
   
   const toggleRecall = async () => { 
     const u = {...user, recallAlertsEnabled: !user.recallAlertsEnabled}; 
