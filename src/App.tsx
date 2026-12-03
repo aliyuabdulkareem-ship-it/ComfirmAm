@@ -1458,105 +1458,206 @@ const BottomNav: React.FC<{ active: string; onNav: (p: string) => void }> = ({ a
 // ============================================================================
 
 function App() {
-  const [screen, setScreen] = useState<AppScreen>('home');
+  const [screen, setScreen] = useState<AppScreen>('signin'); // Default to signin
   const [res, setRes] = useState<VerificationResult | null>(null);
   const [stage, setStage] = useState<ProcessingStage>('analyzing');
   const [src, setSrc] = useState('');
   const [err, setErr] = useState('');
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [load, setLoad] = useState(true);
   const [legal, setLegal] = useState<LegalType | null>(null);
+  
+  // Use the auth hook
+  const { user, loading, signOut, updateUser } = useAuth();
 
-  useEffect(() => {
-    (async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        try {
-          const p = await getProfile(session.user.id);
-          if(p) setUser({
-            id:p.id, fullName:p.full_name, phone:p.phone||'', email:p.email||'',
-            state:p.state||'', role:p.role||'consumer',
-            scansVerified:p.scans_verified||0, fakesCaught:p.fakes_caught||0,
-            recallAlertsEnabled:p.recall_alerts_enabled??true, biometricEnabled:p.biometric_enabled??false
-          });
-        } catch {}
-      }
-      setLoad(false);
-    })();
-    
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (ev, sess) => {
-      if (ev === 'SIGNED_IN' && sess?.user) {
-        try {
-          const p = await getProfile(sess.user.id);
-          if(p) setUser({
-            id:p.id, fullName:p.full_name, phone:p.phone||'', email:p.email||'',
-            state:p.state||'', role:p.role||'consumer',
-            scansVerified:p.scans_verified||0, fakesCaught:p.fakes_caught||0,
-            recallAlertsEnabled:p.recall_alerts_enabled??true, biometricEnabled:p.biometric_enabled??false
-          });
-          setScreen('profile');
-        } catch {}
-      } else if (ev === 'SIGNED_OUT') { setUser(null); setScreen('signin'); }
-    });
-    return () => subscription.unsubscribe();
+  const nav = useCallback((s: AppScreen) => { 
+    setScreen(s); 
+    setErr(''); 
+    if(s==='home') { setRes(null); setStage('analyzing'); } 
   }, []);
-
-  const nav = useCallback((s: AppScreen) => { setScreen(s); setErr(''); if(s==='home') { setRes(null); setStage('analyzing'); } }, []);
   
   const saveHist = async (r: VerificationResult, i: VerificationInput) => {
-    const { data: { user: u } } = await supabase.auth.getUser();
+    if (!user?.id) {
+      // Save to localStorage as fallback for unauthenticated users
+      const v = i.nafdacNumber || i.barcode || '';
+      const t = i.nafdacNumber ? 'nafdac' : 'barcode';
+      const local = { 
+        id: Date.now().toString(), 
+        input: v, 
+        input_type: t, 
+        product_name: r.productName||'Unknown', 
+        status: r.overallStatus, 
+        confidence: Math.round(r.overallConfidence), 
+        created_at: new Date().toISOString() 
+      };
+      try { 
+        const ex = localStorage.getItem('confirmam_history'); 
+        const list = ex ? JSON.parse(ex) : []; 
+        localStorage.setItem('confirmam_history', JSON.stringify([local, ...list].slice(0, 50))); 
+      } catch {}
+      return;
+    }
+
+    // Save to Supabase for authenticated users
     const v = i.nafdacNumber || i.barcode || '';
     const t = i.nafdacNumber ? 'nafdac' : 'barcode';
-    const local = { id: Date.now().toString(), input: v, input_type: t, product_name: r.productName||'Unknown', status: r.overallStatus, confidence: Math.round(r.overallConfidence), created_at: new Date().toISOString() };
-    try { const ex = localStorage.getItem('confirmam_history'); const list = ex ? JSON.parse(ex) : []; localStorage.setItem('confirmam_history', JSON.stringify([local, ...list].slice(0, 50))); } catch {}
-    if (u) { try { await saveVerification(u.id, { input: v, input_type: t, product_name: r.productName||'Unknown', status: r.overallStatus, confidence: Math.round(r.overallConfidence) }); } catch {} }
+    
+    try { 
+      await saveVerification(user.id, { 
+        input: v, 
+        input_type: t, 
+        product_name: r.productName||'Unknown', 
+        status: r.overallStatus, 
+        confidence: Math.round(r.overallConfidence) 
+      }); 
+    } catch {}
   };
 
   const runVer = useCallback(async (input: VerificationInput, from: AppScreen = 'home') => {
-    setScreen('processing'); setStage('analyzing'); setErr('');
+    setScreen('processing'); 
+    setStage('analyzing'); 
+    setErr('');
     try {
-      setStage('extracting'); setSrc('Initializing...'); await new Promise(r=>setTimeout(r,300));
-      setStage('verifying'); const r = await runMultiSourceVerification(input, (_,s)=>setSrc(s));
-      setStage('completing'); await new Promise(r=>setTimeout(r,400)); setRes(r); await saveHist(r, input); setScreen('results');
-    } catch (e) { setErr(e instanceof Error?e.message:'Failed'); setScreen(from); }
-  }, []);
+      setStage('extracting'); 
+      setSrc('Initializing...'); 
+      await new Promise(r=>setTimeout(r,300));
+      setStage('verifying'); 
+      const r = await runMultiSourceVerification(input, (_,s)=>setSrc(s));
+      setStage('completing'); 
+      await new Promise(r=>setTimeout(r,400)); 
+      setRes(r); 
+      await saveHist(r, input); 
+      setScreen('results');
+    } catch (e) { 
+      setErr(e instanceof Error?e.message:'Failed'); 
+      setScreen(from); 
+    }
+  }, [user]);
 
   const handleSnap = useCallback(async (img: string) => {
-    setScreen('processing'); setStage('analyzing'); setErr('');
+    setScreen('processing'); 
+    setStage('analyzing'); 
+    setErr('');
     try {
-      setStage('extracting'); setSrc('Extracting...'); const ocr = await extractFromImage(img);
+      setStage('extracting'); 
+      setSrc('Extracting...'); 
+      const ocr = await extractFromImage(img);
       const inp: VerificationInput = {};
-      if (ocr.nafdacNumber) inp.nafdacNumber = ocr.nafdacNumber; if (ocr.barcode) inp.barcode = ocr.barcode;
-      if (ocr.batchNumber) inp.batchNumber = ocr.batchNumber; if (ocr.expiryDate) inp.expiryDate = ocr.expiryDate;
-      if (!inp.nafdacNumber && !inp.barcode && !inp.batchNumber) { setErr('No code detected. Try manual entry.'); setScreen('home'); return; }
-      setStage('verifying'); setSrc('Verifying...'); const r = await runMultiSourceVerification(inp, (_,s)=>setSrc(s));
-      setStage('completing'); await new Promise(r=>setTimeout(r,400)); setRes(r); await saveHist(r, inp); setScreen('results');
-    } catch (e) { setErr(e instanceof Error?e.message:'Failed'); setScreen('home'); }
-  }, []);
+      if (ocr.nafdacNumber) inp.nafdacNumber = ocr.nafdacNumber; 
+      if (ocr.barcode) inp.barcode = ocr.barcode;
+      if (ocr.batchNumber) inp.batchNumber = ocr.batchNumber; 
+      if (ocr.expiryDate) inp.expiryDate = ocr.expiryDate;
+      if (!inp.nafdacNumber && !inp.barcode && !inp.batchNumber) { 
+        setErr('No code detected. Try manual entry.'); 
+        setScreen('home'); 
+        return; 
+      }
+      setStage('verifying'); 
+      setSrc('Verifying...'); 
+      const r = await runMultiSourceVerification(inp, (_,s)=>setSrc(s));
+      setStage('completing'); 
+      await new Promise(r=>setTimeout(r,400)); 
+      setRes(r); 
+      await saveHist(r, inp); 
+      setScreen('results');
+    } catch (e) { 
+      setErr(e instanceof Error?e.message:'Failed'); 
+      setScreen('home'); 
+    }
+  }, [user]);
 
-  const signIn = async () => { const { data: { user: u } } = await supabase.auth.getUser(); if(u) { try { const p = await getProfile(u.id); if(p) setUser({id:p.id, fullName:p.full_name, phone:p.phone||'', email:p.email||'', state:p.state||'', role:p.role||'consumer', scansVerified:p.scans_verified||0, fakesCaught:p.fakes_caught||0, recallAlertsEnabled:p.recall_alerts_enabled??true, biometricEnabled:p.biometric_enabled??false}); setScreen('profile'); } catch {} } };
-  const signOut = async () => { await supabase.auth.signOut(); setUser(null); setScreen('signin'); };
-  const updateUser = async (u: UserProfile) => { setUser(u); if(u.id) { try { await updateProfile(u.id, {full_name:u.fullName, phone:u.phone, email:u.email, state:u.state, role:u.role, recall_alerts_enabled:u.recallAlertsEnabled, biometric_enabled:u.biometricEnabled}); } catch {} } };
-  const bottomNav = (p: string) => { if(p==='verify') setScreen('home'); else if(p==='history') setScreen('history'); else if(p==='report') setScreen('report'); else if(p==='account') { if(user) setScreen('profile'); else setScreen('signin'); } else setScreen('home'); };
+  const handleSignOut = async () => { 
+    await signOut(); 
+    setScreen('signin'); 
+  };
 
-  if (load) return <div className="min-h-screen bg-surface flex items-center justify-center"><div className="w-12 h-12 border-4 border-primary/30 border-t-primary rounded-full animate-spin"></div></div>;
+  const bottomNav = (p: string) => { 
+    if(p==='verify') setScreen('home'); 
+    else if(p==='history') setScreen('history'); 
+    else if(p==='report') setScreen('report'); 
+    else if(p==='account') setScreen('profile'); 
+    else setScreen('home'); 
+  };
 
+  // Show loading spinner while checking auth
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-surface flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4">
+          <div className="w-16 h-16 rounded-2xl bg-primary-container flex items-center justify-center">
+            <Shield className="w-8 h-8 text-on-primary" />
+          </div>
+          <div className="w-12 h-12 border-4 border-primary/30 border-t-primary rounded-full animate-spin"></div>
+          <p className="font-label-lg text-label-lg text-on-surface-variant">Loading ConfirmAm...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // If no user, only show auth screens
+  if (!user) {
+    return (
+      <div className="relative min-h-screen w-full bg-surface font-sans">
+        {err && (
+          <div className="fixed top-4 left-4 right-4 z-50 max-w-md mx-auto animate-slide-down">
+            <div className="bg-red-600 text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-3">
+              <span className="text-sm flex-1">{err}</span>
+              <button onClick={()=>setErr('')} className="text-white/80">✕</button>
+            </div>
+          </div>
+        )}
+        
+        {screen === 'signin' && (
+          <SignInScreen 
+            onSignIn={() => {}} // Auth state change handled by useAuth hook
+            onGoSignUp={() => setScreen('signup')} 
+            onBack={() => setScreen('signin')} 
+          />
+        )}
+        {screen === 'signup' && (
+          <SignUpScreen 
+            onSignUp={() => {}} // Auth state change handled by useAuth hook
+            onGoSignIn={() => setScreen('signin')} 
+            onBack={() => setScreen('signin')} 
+            onOpenLegal={setLegal}
+          />
+        )}
+        
+        <CookieBanner />
+        {legal && <LegalModal type={legal} onClose={() => setLegal(null)} />}
+      </div>
+    );
+  }
+
+  // User is authenticated - show full app
   const showHead = screen === 'home';
   const showNav = screen === 'home' || screen === 'report' || screen === 'history' || screen === 'profile';
   const activeNav = screen === 'report' ? 'report' : screen === 'history' ? 'history' : screen === 'profile' ? 'account' : 'verify';
 
   return (
     <div className="relative min-h-screen w-full bg-surface font-sans">
-      {err && <div className="fixed top-4 left-4 right-4 z-50 max-w-md mx-auto animate-slide-down"><div className="bg-red-600 text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-3"><span className="text-sm flex-1">{err}</span><button onClick={()=>setErr('')} className="text-white/80">✕</button></div></div>}
+      {err && (
+        <div className="fixed top-4 left-4 right-4 z-50 max-w-md mx-auto animate-slide-down">
+          <div className="bg-red-600 text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-3">
+            <span className="text-sm flex-1">{err}</span>
+            <button onClick={()=>setErr('')} className="text-white/80">✕</button>
+          </div>
+        </div>
+      )}
       
       {showHead && (
         <header className="fixed top-0 w-full z-50 pt-safe bg-surface/80 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
           <div className="h-16 px-space-md max-w-[480px] mx-auto flex items-center justify-between">
             <div className="flex items-center gap-space-sm">
-              <div className="w-10 h-10 rounded-xl bg-primary-container flex items-center justify-center text-on-primary shadow-[0_4px_12px_rgba(88,53,176,0.25)]"><Shield className="w-[22px] h-[22px]" /></div>
-              <div className="flex items-center gap-space-xs"><span className="font-headline-sm text-headline-sm text-primary font-bold tracking-tight">ConfirmAm</span><span className="px-1.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm uppercase font-bold tracking-wider">NG</span></div>
+              <div className="w-10 h-10 rounded-xl bg-primary-container flex items-center justify-center text-on-primary shadow-[0_4px_12px_rgba(88,53,176,0.25)]">
+                <Shield className="w-[22px] h-[22px]" />
+              </div>
+              <div className="flex items-center gap-space-xs">
+                <span className="font-headline-sm text-headline-sm text-primary font-bold tracking-tight">ConfirmAm</span>
+                <span className="px-1.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm uppercase font-bold tracking-wider">NG</span>
+              </div>
             </div>
-            <button onClick={() => user ? setScreen('profile') : setScreen('signin')} className="w-9 h-9 rounded-full bg-primary-fixed flex items-center justify-center text-on-primary-fixed hover:bg-primary-fixed-dim transition-colors active:scale-95 shadow-sm"><span className="material-symbols-outlined text-[20px]">person</span></button>
+            <button onClick={() => setScreen('profile')} className="w-9 h-9 rounded-full bg-primary-fixed flex items-center justify-center text-on-primary-fixed hover:bg-primary-fixed-dim transition-colors active:scale-95 shadow-sm">
+              <span className="material-symbols-outlined text-[20px]">person</span>
+            </button>
           </div>
         </header>
       )}
@@ -1570,9 +1671,7 @@ function App() {
         {screen === 'results' && res && <ResultsDashboard result={res} onNav={nav} onRescan={() => { setRes(null); nav('home'); }} />}
         {screen === 'report' && <ReportScreen onBack={() => nav('home')} />}
         {screen === 'history' && <HistoryScreen onVerify={runVer} />}
-        {screen === 'profile' && user && <ProfileScreen user={user} onUpdate={updateUser} onSignOut={signOut} onNav={nav} onOpenLegal={setLegal} />}
-        {screen === 'signin' && <SignInScreen onSignIn={signIn} onGoSignUp={() => setScreen('signup')} onBack={() => nav('home')} />}
-        {screen === 'signup' && <SignUpScreen onSignUp={signIn} onGoSignIn={() => setScreen('signin')} onBack={() => nav('home')} onOpenLegal={setLegal} />}
+        {screen === 'profile' && <ProfileScreen user={user} onUpdate={updateUser} onSignOut={handleSignOut} onNav={nav} onOpenLegal={setLegal} />}
       </main>
 
       {showNav && <BottomNav active={activeNav} onNav={bottomNav} />}
