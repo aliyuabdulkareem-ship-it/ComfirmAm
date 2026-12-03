@@ -16,24 +16,39 @@ interface UserProfile {
 }
 
 // ============================================================================
-// LEGAL & COMPLIANCE
+// LEGAL & COMPLIANCE (Comprehensive NDPR & Terms)
 // ============================================================================
 const LegalContent: Record<string, { title: string; body: string }> = {
-  privacy: { title: 'Privacy Policy', body: 'ConfirmAm collects minimal data for verification. We store history securely via Supabase. Location data is used solely to localize alerts. You can request data deletion anytime via Profile.' },
-  terms: { title: 'Terms of Service', body: 'Verification results are advisory only. ConfirmAm is not liable for health outcomes. Users must not submit false reports. NAFDAC numbers are sourced from the public Greenbook.' },
-  refund: { title: 'Refund Policy', body: 'ConfirmAm is a free service. No payments are collected, therefore no refunds are applicable.' },
-  cookie: { title: 'Cookie Policy', body: 'We use essential cookies to maintain login sessions and store verification history locally. No tracking or advertising cookies are used.' },
-  about: { title: 'About ConfirmAm', body: 'A Nigerian regulatory shield helping citizens verify product authenticity against NAFDAC, Open Food Facts, and GS1 Barcode registry. Built for Nigerian consumers.' },
+  terms: {
+    title: 'Terms of Service',
+    body: `Welcome to ConfirmAm. By using our app, you agree to these terms.\n\n1. SERVICE DESCRIPTION: ConfirmAm provides multi-source product verification using the NAFDAC Greenbook, Open Food Facts, and AI vision.\n\n2. ADVISORY ONLY: Verification results are advisory. ConfirmAm is not a medical authority. Always consult healthcare professionals and defer to official NAFDAC rulings.\n\n3. USER CONDUCT: You agree not to submit false counterfeit reports, abuse the OCR/AI systems, or reverse-engineer our API.\n\n4. COUNTERFEIT REPORTING: When you report a fake product, data is sent to our secure database and may be shared with NAFDAC's Investigation & Enforcement Directorate (IED). False reporting is a violation of Nigerian law.\n\n5. LIMITATION OF LIABILITY: ConfirmAm is provided "as is". We are not liable for health outcomes, financial losses, or damages resulting from the use or inability to use the app.\n\n6. INTELLECTUAL PROPERTY: All trademarks belong to their respective owners. We only scrape publicly available regulatory data.\n\n7. TERMINATION: We reserve the right to suspend accounts that violate these terms.`
+  },
+  privacy: {
+    title: 'Privacy Policy (NDPR Compliant)',
+    body: `ConfirmAm respects your privacy and complies with the Nigeria Data Protection Regulation (NDPR).\n\n1. DATA WE COLLECT:\n- Account Data: Name, email, phone number, and state.\n- Scan History: NAFDAC numbers, barcodes, and OCR results.\n- Location Data: Only collected when you explicitly use "Auto-Detect" for reporting.\n- Camera Access: Used strictly for on-device OCR. Images are not stored permanently.\n\n2. HOW WE USE DATA: To verify products, personalize recall alerts, and map counterfeit hotspots for NAFDAC IED.\n\n3. DATA STORAGE: All data is encrypted and stored securely via Supabase with strict Row Level Security (RLS).\n\n4. THIRD PARTIES: We use Open Food Facts, Nominatim (OpenStreetMap), and Google Gemini (AI). We do not sell your data.\n\n5. YOUR RIGHTS: You can permanently delete your account and all associated data at any time via Profile > Delete Account.`
+  },
+  refund: { title: 'Refund Policy', body: 'ConfirmAm is a 100% free public service for Nigerian consumers. We do not charge fees. Therefore, no refunds are applicable.' },
+  cookie: { title: 'Cookie Policy', body: 'We use strictly essential local storage to maintain your login session and save offline history. We DO NOT use tracking or advertising cookies.' },
+  about: { title: 'About ConfirmAm', body: 'ConfirmAm is a civic-tech initiative built to protect Nigerian consumers from the counterfeit drug and FMCG market. We bridge the gap between consumers and the NAFDAC Greenbook.' },
 };
 
-const LegalModal: React.FC<{ type: LegalType; onClose: () => void }> = ({ type, onClose }) => {
+const LegalModal: React.FC<{ type: LegalType; onClose: () => void; onAccept?: () => void }> = ({ type, onClose, onAccept }) => {
   const c = LegalContent[type] || LegalContent.about;
+  const isAcceptable = (type === 'terms' || type === 'privacy') && onAccept;
+
   return (
-    <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl">
-        <h2 className="text-xl font-bold text-gray-900 mb-4">{c.title}</h2>
-        <p className="text-gray-600 leading-relaxed mb-6">{c.body}</p>
-        <button onClick={onClose} className="w-full h-12 rounded-2xl bg-[#401598] text-white font-bold">Close</button>
+    <div className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
+      <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl max-h-[85vh] flex flex-col">
+        <h2 className="text-xl font-bold text-[#401598] mb-3">{c.title}</h2>
+        <div className="flex-1 overflow-y-auto pr-2 mb-4 text-sm text-gray-700 leading-relaxed whitespace-pre-line">
+          {c.body}
+        </div>
+        <div className="flex gap-3">
+          <button onClick={onClose} className="flex-1 h-12 rounded-2xl bg-gray-100 text-gray-700 font-bold active:scale-95">Close</button>
+          {isAcceptable && (
+            <button onClick={onAccept} className="flex-1 h-12 rounded-2xl bg-[#401598] text-white font-bold active:scale-95 shadow-lg">I Accept & Agree</button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -55,18 +70,20 @@ const CookieBanner: React.FC = () => {
   );
 };
 
-const FooterLinks: React.FC<{ onOpen: (t: LegalType) => void }> = ({ onOpen }) => (
+const FooterLinks: React.FC<{ onOpen: (t: LegalType, onAccept?: () => void) => void }> = ({ onOpen }) => (
   <div className="mt-8 pt-4 border-t border-gray-200 flex flex-wrap justify-center gap-4 text-gray-500 pb-8">
-    {(['privacy', 'terms', 'refund', 'cookie', 'about'] as LegalType[]).map(t => (
-      <button key={t} onClick={() => onOpen(t)} className="text-xs font-bold uppercase hover:text-[#401598]">{t}</button>
-    ))}
+    <button onClick={() => onOpen('privacy')} className="text-xs font-bold uppercase hover:text-[#401598]">Privacy</button>
+    <button onClick={() => onOpen('terms')} className="text-xs font-bold uppercase hover:text-[#401598]">Terms</button>
+    <button onClick={() => onOpen('refund')} className="text-xs font-bold uppercase hover:text-[#401598]">Refunds</button>
+    <button onClick={() => onOpen('cookie')} className="text-xs font-bold uppercase hover:text-[#401598]">Cookies</button>
+    <button onClick={() => onOpen('about')} className="text-xs font-bold uppercase hover:text-[#401598]">About</button>
   </div>
 );
 
 // ============================================================================
 // HOME HUB
 // ============================================================================
-const HomeHub: React.FC<{ onNav: (s: AppScreen) => void; onVerify: (i: VerificationInput) => void; onOpenLegal: (t: LegalType) => void }> = ({ onNav, onVerify, onOpenLegal }) => {
+const HomeHub: React.FC<{ onNav: (s: AppScreen) => void; onVerify: (i: VerificationInput) => void; onOpenLegal: (t: LegalType, onAccept?: () => void) => void }> = ({ onNav, onVerify, onOpenLegal }) => {
   const [input, setInput] = useState('');
   const handleVerify = () => {
     const v = input.trim().toUpperCase(); if (!v) return;
@@ -510,7 +527,7 @@ const HistoryScreen: React.FC<{ onVerify: (i: VerificationInput) => void }> = ({
 // ============================================================================
 // PROFILE SCREEN
 // ============================================================================
-const ProfileScreen: React.FC<{ user: UserProfile; onUpdate: (u: UserProfile) => void; onSignOut: () => void; onNav: (s: AppScreen) => void; onOpenLegal: (t: LegalType) => void }> = ({ user, onUpdate, onSignOut, onNav, onOpenLegal }) => {
+const ProfileScreen: React.FC<{ user: UserProfile; onUpdate: (u: UserProfile) => void; onSignOut: () => void; onNav: (s: AppScreen) => void; onOpenLegal: (t: LegalType, onAccept?: () => void) => void }> = ({ user, onUpdate, onSignOut, onNav, onOpenLegal }) => {
   const toggleRecall = async () => { const u = {...user, recallAlertsEnabled: !user.recallAlertsEnabled}; onUpdate(u); if(user.id) await updateProfile(user.id, {recall_alerts_enabled: u.recallAlertsEnabled}); };
   const signOut = async () => { if(window.confirm('Sign out?')) { await supabase.auth.signOut(); onSignOut(); } };
   const delAcc = async () => { if(window.confirm('Delete account permanently?')) { if(user.id) { await supabase.from('profiles').delete().eq('id',user.id); await supabase.from('verification_history').delete().eq('user_id',user.id); } await supabase.auth.signOut(); onSignOut(); } };
@@ -588,40 +605,43 @@ const SignInScreen: React.FC<{ onGoSignUp: () => void; onBack: () => void }> = (
   );
 };
 
-const SignUpScreen: React.FC<{ onGoSignIn: () => void; onBack: () => void; onOpenLegal: (t: LegalType) => void }> = ({ onGoSignIn, onBack, onOpenLegal }) => {
+const SignUpScreen: React.FC<{ onSignUp: () => void; onGoSignIn: () => void; onBack: () => void; onOpenLegal: (t: LegalType, onAccept?: () => void) => void }> = ({ onSignUp, onGoSignIn, onBack, onOpenLegal }) => {
   const [role, setRole] = useState<UserRole>('consumer'); const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [email, setEmail] = useState(''); const [state, setState] = useState('');
   const [pass, setPass] = useState(''); const [confPass, setConfPass] = useState(''); const [showPass, setShowPass] = useState(false); const [alerts, setAlerts] = useState(true); const [terms, setTerms] = useState(false);
-  const [load, setLoad] = useState(false); const [err, setErr] = useState(''); const [success, setSuccess] = useState(false);
+  const [load, setLoad] = useState(false); const [err, setErr] = useState('');
+
   const validPass = pass.length >= 8 && /\d/.test(pass) && /[!@#$%^&*]/.test(pass); const matchPass = pass === confPass && confPass.length > 0;
+
+  const handleOpenLegal = (type: LegalType) => {
+    onOpenLegal(type, () => setTerms(true)); // Smart accept: clicking "I Accept" checks the box
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr('');
-    if (!name.trim()) return setErr('Name required'); if (phone.length < 10) return setErr('Valid phone required'); if (!email.includes('@')) return setErr('Valid email required');
-    if (!state) return setErr('Select state'); if (!validPass) return setErr('Weak password'); if (!matchPass) return setErr('Passwords do not match'); if (!terms) return setErr('Accept terms');
+    if (!name.trim()) return setErr('Full name is required'); if (phone.length < 10) return setErr('Valid 10-digit phone required'); if (!email.includes('@')) return setErr('Valid email required');
+    if (!state) return setErr('Please select your state'); if (!validPass) return setErr('Password needs 8+ chars, 1 number, 1 symbol'); if (!matchPass) return setErr('Passwords do not match'); if (!terms) return setErr('You must accept the Terms & Privacy Policy');
+    
     setLoad(true);
     try {
       const { data, error } = await supabase.auth.signUp({ email, password: pass, phone: phone.startsWith('+234')?phone:`+234${phone}`, options: { data: { full_name: name, phone, state, role } } });
       if (error) throw error;
-      if (data.user) { await updateProfile(data.user.id, { full_name: name, phone: phone.startsWith('+234')?phone:`+234${phone}`, email, state, role, recall_alerts_enabled: alerts }); setSuccess(true); setTimeout(() => {}, 2000); }
-    } catch (e: any) { setErr(e.message || 'Signup failed'); } finally { setLoad(false); }
+      if (data.user) { 
+        await updateProfile(data.user.id, { full_name: name, phone: phone.startsWith('+234')?phone:`+234${phone}`, email, state, role, recall_alerts_enabled: alerts }); 
+        onSignUp(); // Triggers auth state change -> goes to Home
+      }
+    } catch (e: any) { setErr(e.message || 'Signup failed. Try again.'); } finally { setLoad(false); }
   };
-
-  if (success) return (
-    <div className="min-h-screen bg-surface flex flex-col items-center justify-center px-6">
-      <div className="w-20 h-20 rounded-full bg-secondary-container flex items-center justify-center mb-4 animate-pulse"><span className="material-symbols-outlined text-[40px] text-secondary" style={{fontVariationSettings: "'FILL' 1"}}>check_circle</span></div>
-      <h2 className="font-headline-lg text-headline-lg text-on-surface font-bold mb-2">Account Created!</h2>
-      <p className="font-body-md text-body-md text-on-surface-variant text-center max-w-[300px]">Welcome to ConfirmAm, <strong>{name}</strong>! Redirecting...</p>
-    </div>
-  );
 
   return (
     <div className="min-h-screen bg-gray-50 p-5 flex flex-col">
       <header className="flex items-center gap-3 mb-6"><button onClick={onBack} className="w-10 h-10 bg-white rounded-full shadow flex items-center justify-center"><ArrowLeft className="w-5 h-5" /></button><h1 className="text-lg font-bold">Sign Up</h1></header>
       <div className="text-center mb-6"><div className="w-16 h-16 bg-[#e8ddff] rounded-full flex items-center justify-center mx-auto mb-3"><span className="material-symbols-outlined text-[#401598] text-3xl">verified_user</span></div><h2 className="text-2xl font-extrabold text-gray-900">Create Account</h2><p className="text-sm text-gray-500">Protect yourself against counterfeit drugs.</p></div>
+      
       <div className="flex bg-white p-1 rounded-xl shadow-sm mb-4">
         <button type="button" onClick={()=>setRole('consumer')} className={`flex-1 py-2 rounded-lg font-bold text-sm ${role==='consumer'?'bg-[#401598] text-white':'text-gray-500'}`}>Individual</button>
         <button type="button" onClick={()=>setRole('merchant')} className={`flex-1 py-2 rounded-lg font-bold text-sm ${role==='merchant'?'bg-[#401598] text-white':'text-gray-500'}`}>Pharmacist</button>
       </div>
+
       <form onSubmit={submit} className="space-y-3 flex-1">
         <input value={name} onChange={e=>setName(e.target.value)} required autoComplete="name" placeholder="Full Legal Name" className="w-full p-4 bg-white border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-[#401598]" />
         <div className="flex items-center bg-white border border-gray-200 rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-[#401598]">
@@ -632,20 +652,28 @@ const SignUpScreen: React.FC<{ onGoSignIn: () => void; onBack: () => void; onOpe
         <select value={state} onChange={e=>setState(e.target.value)} required autoComplete="address-level1" className="w-full p-4 bg-white border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-[#401598]">
           <option value="">Select State *</option><option value="Lagos">Lagos</option><option value="Abuja">Abuja</option><option value="Kano">Kano</option><option value="Rivers">Rivers</option><option value="Oyo">Oyo</option><option value="Anambra">Anambra</option><option value="other">Other</option>
         </select>
+        
         <div className="relative">
-          <input value={pass} onChange={e=>setPass(e.target.value)} required autoComplete="new-password" type={showPass?'text':'password'} placeholder="Create Password (8+ chars, 1 number, 1 symbol)" className="w-full p-4 bg-white border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-[#401598] pr-12" />
+          <input value={pass} onChange={e=>setPass(e.target.value)} required autoComplete="new-password" type={showPass?'text':'password'} placeholder="Password (8+ chars, 1 number, 1 symbol)" className="w-full p-4 bg-white border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-[#401598] pr-12" />
           <button type="button" onClick={()=>setShowPass(!showPass)} className="absolute right-3 top-4 text-gray-400"><span className="material-symbols-outlined">{showPass?'visibility_off':'visibility'}</span></button>
         </div>
         <div className="relative">
           <input value={confPass} onChange={e=>setConfPass(e.target.value)} required autoComplete="new-password" type={showPass?'text':'password'} placeholder="Confirm Password" className={`w-full p-4 bg-white border rounded-xl outline-none focus:ring-2 pr-12 ${matchPass?'border-green-500 focus:ring-green-500':'border-gray-200 focus:ring-[#401598]'}`} />
           {matchPass && <span className="absolute right-3 top-4 text-green-500 material-symbols-outlined">check_circle</span>}
         </div>
+
         <div className="flex items-start gap-2 p-2">
           <input type="checkbox" checked={terms} onChange={e=>setTerms(e.target.checked)} className="mt-1 w-5 h-5 rounded border-gray-300 text-[#401598] focus:ring-[#401598]" />
-          <label className="text-xs text-gray-500">I agree to the <button type="button" onClick={()=>onOpenLegal('terms')} className="text-[#401598] font-bold underline">Terms</button> and <button type="button" onClick={()=>onOpenLegal('privacy')} className="text-[#401598] font-bold underline">Privacy Policy</button>.</label>
+          <label className="text-xs text-gray-600 leading-relaxed">
+            I have read and agree to the <button type="button" onClick={()=>handleOpenLegal('terms')} className="text-[#401598] font-bold underline">Terms of Service</button> and <button type="button" onClick={()=>handleOpenLegal('privacy')} className="text-[#401598] font-bold underline">Privacy Policy</button>.
+          </label>
         </div>
-        {err && <div className="bg-red-50 text-red-600 p-3 rounded-xl text-sm flex items-center gap-2"><AlertCircle className="w-4 h-4" />{err}</div>}
-        <button type="submit" disabled={load} className="w-full h-14 bg-[#401598] text-white rounded-2xl font-bold text-lg shadow-lg active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2">{load?<><span className="material-symbols-outlined animate-spin">progress_activity</span>Creating...</>:<>Create Account<span className="material-symbols-outlined">arrow_forward</span></>}</button>
+
+        {err && <div className="bg-red-50 text-red-600 p-3 rounded-xl text-sm flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{err}</div>}
+
+        <button type="submit" disabled={load} className="w-full h-14 bg-[#401598] text-white rounded-2xl font-bold text-lg shadow-lg active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2">
+          {load ? <><span className="material-symbols-outlined animate-spin">progress_activity</span>Creating...</> : <>Create Account<span className="material-symbols-outlined">arrow_forward</span></>}
+        </button>
       </form>
       <p className="text-center text-sm text-gray-500 mt-6">Already have an account? <button onClick={onGoSignIn} className="text-[#401598] font-bold">Sign In</button></p>
     </div>
@@ -675,7 +703,7 @@ function App() {
   const [err, setErr] = useState('');
   const [user, setUser] = useState<UserProfile | null>(null);
   const [load, setLoad] = useState(true);
-  const [legal, setLegal] = useState<LegalType | null>(null);
+  const [legal, setLegal] = useState<{ type: LegalType; onAccept?: () => void } | null>(null);
 
   // AUTHENTICATION & SESSION MANAGEMENT
   useEffect(() => {
@@ -690,7 +718,7 @@ function App() {
             scansVerified:p.scans_verified||0, fakesCaught:p.fakes_caught||0,
             recallAlertsEnabled:p.recall_alerts_enabled??true, biometricEnabled:p.biometric_enabled??false
           });
-          setScreen('home');
+          setScreen('home'); // Redirect to Home Dashboard after login/signup
         }
       } catch {} finally { setLoad(false); }
     };
@@ -706,7 +734,7 @@ function App() {
             scansVerified:p.scans_verified||0, fakesCaught:p.fakes_caught||0,
             recallAlertsEnabled:p.recall_alerts_enabled??true, biometricEnabled:p.biometric_enabled??false
           });
-          setScreen('home');
+          setScreen('home'); // Redirect to Home Dashboard
         } catch {}
       } else if (ev === 'SIGNED_OUT') { setUser(null); setScreen('signin'); }
     });
@@ -760,9 +788,9 @@ function App() {
     return (
       <div className="relative min-h-screen w-full bg-gray-50 font-sans">
         {screen === 'signin' && <SignInScreen onGoSignUp={() => setScreen('signup')} onBack={() => setScreen('signin')} />}
-        {screen === 'signup' && <SignUpScreen onGoSignIn={() => setScreen('signin')} onBack={() => setScreen('signin')} onOpenLegal={setLegal} />}
+        {screen === 'signup' && <SignUpScreen onSignUp={() => {}} onGoSignIn={() => setScreen('signin')} onBack={() => setScreen('signin')} onOpenLegal={(type, onAccept) => setLegal({ type, onAccept })} />}
         <CookieBanner />
-        {legal && <LegalModal type={legal} onClose={() => setLegal(null)} />}
+        {legal && <LegalModal type={legal.type} onClose={() => setLegal(null)} onAccept={legal.onAccept ? () => { legal.onAccept?.(); setLegal(null); } : undefined} />}
       </div>
     );
   }
@@ -788,7 +816,7 @@ function App() {
       )}
 
       <main className={`flex-1 flex flex-col relative w-full max-w-md mx-auto ${showHead ? 'pt-16 pb-24 bg-white px-4' : screen==='report'||screen==='history'||screen==='profile' ? 'bg-gray-50' : ''}`}>
-        {screen === 'home' && <HomeHub onNav={nav} onVerify={runVer} onOpenLegal={setLegal} />}
+        {screen === 'home' && <HomeHub onNav={nav} onVerify={runVer} onOpenLegal={(type, onAccept) => setLegal({ type, onAccept })} />}
         {screen === 'camera' && <CameraCapture onCapture={handleSnap} onBack={() => nav('home')} />}
         {screen === 'manual' && <ManualCheck onSubmit={(n) => runVer({ nafdacNumber: n }, 'manual')} onBack={() => nav('home')} />}
         {screen === 'barcode' && <BarcodeEntry onSubmit={(b) => runVer({ barcode: b }, 'barcode')} onBack={() => nav('home')} />}
@@ -796,12 +824,12 @@ function App() {
         {screen === 'results' && res && <ResultsDashboard result={res} onNav={nav} onRescan={() => { setRes(null); nav('home'); }} />}
         {screen === 'report' && <ReportScreen onBack={() => nav('home')} />}
         {screen === 'history' && <HistoryScreen onVerify={runVer} />}
-        {screen === 'profile' && user && <ProfileScreen user={user} onUpdate={updateUser} onSignOut={handleSignOut} onNav={nav} onOpenLegal={setLegal} />}
+        {screen === 'profile' && user && <ProfileScreen user={user} onUpdate={updateUser} onSignOut={handleSignOut} onNav={nav} onOpenLegal={(type, onAccept) => setLegal({ type, onAccept })} />}
       </main>
 
       {showNav && <BottomNav active={activeNav} onNav={bottomNav} />}
       <CookieBanner />
-      {legal && <LegalModal type={legal} onClose={() => setLegal(null)} />}
+      {legal && <LegalModal type={legal.type} onClose={() => setLegal(null)} onAccept={legal.onAccept ? () => { legal.onAccept?.(); setLegal(null); } : undefined} />}
     </div>
   );
 }
