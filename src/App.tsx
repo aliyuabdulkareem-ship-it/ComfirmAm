@@ -1101,7 +1101,7 @@ const ProfileScreen: React.FC<{
             <div className="w-8 h-8 rounded-full bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0"><span className="material-symbols-outlined text-[18px]">support_agent</span></div>
             <div><p className="font-label-lg text-label-lg text-on-surface font-bold">NAFDAC Hotline</p><p className="font-body-sm text-body-sm text-on-surface-variant">0800-1-NAFDAC</p></div>
           </div>
-          <span className="material-symbols-outlined text-secondary text-[20px]">call</span>
+          <span className="material-symbols-outlined text-secondary text-[20px]">call</span> 
         </a>
       </div>
 
@@ -1123,25 +1123,29 @@ const ProfileScreen: React.FC<{
 // AUTH SCREENS
 // ============================================================================
 
-const SignInScreen: React.FC<{ onSignIn: () => void; onGoSignUp: () => void; onBack: () => void }> = ({ onSignIn, onGoSignUp, onBack }) => {
-  const [method, setMethod] = useState<'email'|'phone'>('email');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [pass, setPass] = useState('');
-  const [load, setLoad] = useState(false);
-  const [err, setErr] = useState('');
-
+const SignInScreen: React.FC<{ onGoSignUp: () => void; onBack: () => void }> = ({ onGoSignUp, onBack }) => {
+  // ... existing state ...
+  
   const submit = async (e: React.FormEvent) => {
-    e.preventDefault(); setErr(''); setLoad(true);
+    e.preventDefault(); 
+    setErr(''); 
+    setLoad(true);
     try {
       const credentials = method === 'email' 
         ? { email, password: pass } 
         : { phone: phone.startsWith('+234') ? phone : `+234${phone}`, password: pass };
       const { error } = await supabase.auth.signInWithPassword(credentials);
       if (error) throw error;
-      onSignIn();
-    } catch (e: any) { setErr(e.message || 'Login failed'); } finally { setLoad(false); }
+      // Don't call onSignIn() - the useAuth hook will detect the session change
+    } catch (e: any) { 
+      setErr(e.message || 'Login failed'); 
+    } finally { 
+      setLoad(false); 
+    }
   };
+  
+  // ... rest of component ...
+};
 
   return (
     <div className="min-h-screen bg-surface p-5 flex flex-col relative">
@@ -1240,54 +1244,53 @@ const SignInScreen: React.FC<{ onSignIn: () => void; onGoSignUp: () => void; onB
   );
 };
 
-const SignUpScreen: React.FC<{ onSignUp: () => void; onGoSignIn: () => void; onBack: () => void }> = ({ onSignUp, onGoSignIn, onBack }) => {
-  const [role, setRole] = useState<UserRole>('consumer');
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [state, setState] = useState('');
-  const [pass, setPass] = useState('');
-  const [confPass, setConfPass] = useState('');
-  const [showPass, setShowPass] = useState(false);
-  const [alerts, setAlerts] = useState(true);
-  const [terms, setTerms] = useState(false);
-  const [load, setLoad] = useState(false);
-  const [err, setErr] = useState('');
-  const [success, setSuccess] = useState(false);
 
-  const validPass = pass.length >= 8 && /\d/.test(pass) && /[!@#$%^&*]/.test(pass);
-  const matchPass = pass === confPass && confPass.length > 0;
-
+const SignUpScreen: React.FC<{ onGoSignIn: () => void; onBack: () => void; onOpenLegal: (t: LegalType) => void }> = ({ onGoSignIn, onBack, onOpenLegal }) => {
+  // ... existing state ...
+  
   const submit = async (e: React.FormEvent) => {
-    e.preventDefault(); setErr('');
-    if (!name.trim()) return setErr('Name required');
-    if (phone.length < 10) return setErr('Valid phone required');
-    if (!email.includes('@')) return setErr('Valid email required');
-    if (!state) return setErr('Select state');
-    if (!validPass) return setErr('Weak password');
-    if (!matchPass) return setErr('Passwords do not match');
-    if (!terms) return setErr('Accept terms');
-
+    // ... validation ...
+    
     setLoad(true);
     try {
       const { data, error } = await supabase.auth.signUp({
-        email, password: pass,
+        email, 
+        password: pass,
         phone: phone.startsWith('+234') ? phone : `+234${phone}`,
-        options: { data: { full_name: name, phone, state, role } }
+        options: { 
+          data: { 
+            full_name: name, 
+            phone, 
+            state, 
+            role 
+          } 
+        }
       });
       if (error) throw error;
       if (data.user) {
         await updateProfile(data.user.id, {
           full_name: name,
           phone: phone.startsWith('+234') ? phone : `+234${phone}`,
-          email, state, role,
+          email, 
+          state, 
+          role,
           recall_alerts_enabled: alerts
         });
+        // Don't call onSignUp() - the useAuth hook will detect the session change
         setSuccess(true);
-        setTimeout(onSignUp, 2000);
       }
-    } catch (e: any) { setErr(e.message || 'Signup failed'); } finally { setLoad(false); }
+    } catch (e: any) { 
+      setErr(e.message || 'Signup failed'); 
+    } finally { 
+      setLoad(false); 
+    }
   };
+  
+  // ... rest of component ...
+};
+
+
+
 
   if (success) return (
     <div className="min-h-screen bg-surface flex flex-col items-center justify-center px-6">
