@@ -230,78 +230,89 @@ const HomeHub: React.FC<{ onNav: (s: AppScreen) => void; onVerify: (i: Verificat
         ))}
       </section>
 
-      {/* ========================================================================
-          TRUSTED SOURCES SECTION
-          - Featured NAFDAC card (primary source)
-          - Auto-scrolling marquee of other registries
-          ======================================================================== */}
-      <section className="bg-white rounded-3xl p-5 shadow-sm">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Trusted Registries</p>
-            <h3 className="text-sm font-extrabold text-gray-900 mt-0.5">Verified Against 6 Sources</h3>
+
+{/* ========================================================================
+    TRUSTED SOURCES SECTION
+    - Featured NAFDAC card (primary source)
+    - Horizontal scrollable carousel (4 visible, scroll for more)
+    ======================================================================== */}
+<section className="bg-white rounded-3xl p-5 shadow-sm">
+  <div className="flex items-center justify-between mb-4">
+    <div>
+      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Trusted Registries</p>
+      <h3 className="text-sm font-extrabold text-gray-900 mt-0.5">Verified Against 6 Sources</h3>
+    </div>
+    <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-[#6cf8bb]/30">
+      <span className="w-1.5 h-1.5 rounded-full bg-[#006c49] animate-pulse"></span>
+      <span className="text-[9px] font-bold text-[#006c49] uppercase">Live</span>
+    </div>
+  </div>
+
+  {/* Featured NAFDAC Card (Primary Source) */}
+  <div className="bg-gradient-to-br from-[#e8ddff]/40 to-white rounded-2xl p-4 flex items-center gap-4 border border-[#401598]/10 mb-4">
+    <div className="w-14 h-14 rounded-xl bg-white flex items-center justify-center p-2 shadow-sm shrink-0">
+      <Logo src="/logos/nafdac.png" alt="NAFDAC" size={40} fallbackIcon="health_and_safety" className="text-[#401598]" />
+    </div>
+    <div className="flex-1 min-w-0">
+      <div className="flex items-center gap-2 mb-1">
+        <span className="text-[9px] font-bold uppercase tracking-wider text-[#401598] bg-[#401598]/10 px-2 py-0.5 rounded-full">Primary Source</span>
+      </div>
+      <p className="font-bold text-gray-900 text-sm">NAFDAC Greenbook</p>
+      <p className="text-xs text-gray-500">8,949 registered products</p>
+    </div>
+    <div className="w-10 h-10 rounded-full bg-[#6cf8bb]/30 flex items-center justify-center shrink-0">
+      <span className="material-symbols-outlined text-[#006c49] text-xl" style={{ fontVariationSettings: "'FILL' 1" }}>verified</span>
+    </div>
+  </div>
+
+  {/* Horizontal Scrollable Carousel */}
+  <div className="relative">
+    <div 
+      className="flex gap-3 overflow-x-auto pb-2"
+      style={{ 
+        scrollbarWidth: 'none',
+        msOverflowStyle: 'none',
+        WebkitOverflowScrolling: 'touch'
+      }}
+    >
+      {/* All sources in scrollable row */}
+      {[
+        { src: '/logos/openfoodfacts.png',   name: 'Open Food Facts',   fallback: 'restaurant' },
+        { src: '/logos/openbeautyfacts.png', name: 'Open Beauty Facts', fallback: 'face' },
+        { src: '/logos/gs1.png',             name: 'GS1 Global',        fallback: 'qr_code_scanner' },
+        { src: '/logos/upc.png',             name: 'UPC Database',      fallback: 'barcode_reader' },
+        { src: '/logos/nafdac.png',          name: 'EMDEX Pharma',      fallback: 'medication' },
+      ].map((s, idx) => (
+        <div 
+          key={idx} 
+          className="flex flex-col items-center gap-1.5 shrink-0"
+          style={{ width: 'calc(25% - 9px)', minWidth: '80px' }}
+        >
+          <div className="w-14 h-14 rounded-xl bg-gray-50 flex items-center justify-center p-2 hover:bg-[#e8ddff]/30 hover:scale-105 transition-all">
+            <Logo src={s.src} alt={s.name} size={40} fallbackIcon={s.fallback} className="text-[#401598]" />
           </div>
-          <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-[#6cf8bb]/30">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#006c49] animate-pulse"></span>
-            <span className="text-[9px] font-bold text-[#006c49] uppercase">Live</span>
-          </div>
+          <span className="text-[9px] font-bold text-gray-500 text-center leading-tight max-w-[80px]">
+            {s.name}
+          </span>
         </div>
+      ))}
+    </div>
+    
+    {/* Scroll indicator */}
+    <div className="flex justify-center gap-1.5 mt-3">
+      <div className="w-1.5 h-1.5 rounded-full bg-[#401598]"></div>
+      <div className="w-1.5 h-1.5 rounded-full bg-gray-300"></div>
+      <div className="w-1.5 h-1.5 rounded-full bg-gray-300"></div>
+    </div>
+  </div>
 
-        {/* Featured NAFDAC Card (Primary Source) */}
-        <div className="bg-gradient-to-br from-[#e8ddff]/40 to-white rounded-2xl p-4 flex items-center gap-4 border border-[#401598]/10 mb-4">
-          <div className="w-14 h-14 rounded-xl bg-white flex items-center justify-center p-2 shadow-sm shrink-0">
-            <Logo src="/logos/nafdac.png" alt="NAFDAC" size={40} fallbackIcon="health_and_safety" className="text-[#401598]" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-[9px] font-bold uppercase tracking-wider text-[#401598] bg-[#401598]/10 px-2 py-0.5 rounded-full">Primary Source</span>
-            </div>
-            <p className="font-bold text-gray-900 text-sm">NAFDAC Greenbook</p>
-            <p className="text-xs text-gray-500">8,949 registered products</p>
-          </div>
-          <div className="w-10 h-10 rounded-full bg-[#6cf8bb]/30 flex items-center justify-center shrink-0">
-            <span className="material-symbols-outlined text-[#006c49] text-xl" style={{ fontVariationSettings: "'FILL' 1" }}>verified</span>
-          </div>
-        </div>
+  <p className="text-[9px] text-gray-400 text-center mt-4 leading-relaxed">
+    ConfirmAm is an independent tool and is not officially affiliated with or endorsed by any listed registry.
+  </p>
+</section>
 
-        {/* Auto-scrolling Marquee of Other Sources */}
-        <div className="relative">
-          {/* Left fade mask */}
-          <div className="absolute left-0 top-0 bottom-0 w-8 bg-gradient-to-r from-white to-transparent z-10 pointer-events-none" />
-          {/* Right fade mask */}
-          <div className="absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-white to-transparent z-10 pointer-events-none" />
 
-          <div className="marquee-track flex gap-4 w-max py-2">
-            {/* First set of logos */}
-            {scrollingSources.map((s, idx) => (
-              <div key={`a-${idx}`} className="flex flex-col items-center gap-1.5 group">
-                <div className="w-14 h-14 rounded-xl bg-gray-50 flex items-center justify-center p-2 group-hover:bg-[#e8ddff]/30 group-hover:scale-105 transition-all">
-                  <Logo src={s.src} alt={s.name} size={40} fallbackIcon={s.fallback} className="text-[#401598]" />
-                </div>
-                <span className="text-[9px] font-bold text-gray-500 text-center max-w-[70px] leading-tight whitespace-nowrap">
-                  {s.name}
-                </span>
-              </div>
-            ))}
-            {/* Duplicate set for seamless loop */}
-            {scrollingSources.map((s, idx) => (
-              <div key={`b-${idx}`} className="flex flex-col items-center gap-1.5 group">
-                <div className="w-14 h-14 rounded-xl bg-gray-50 flex items-center justify-center p-2 group-hover:bg-[#e8ddff]/30 group-hover:scale-105 transition-all">
-                  <Logo src={s.src} alt={s.name} size={40} fallbackIcon={s.fallback} className="text-[#401598]" />
-                </div>
-                <span className="text-[9px] font-bold text-gray-500 text-center max-w-[70px] leading-tight whitespace-nowrap">
-                  {s.name}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <p className="text-[9px] text-gray-400 text-center mt-4 leading-relaxed">
-          ConfirmAm is an independent tool and is not officially affiliated with or endorsed by any listed registry.
-        </p>
-      </section>
-
+      
       <FooterLinks onOpen={onOpenLegal} />
     </div>
   );
