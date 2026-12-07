@@ -16,8 +16,17 @@ interface UserProfile {
 }
 
 // ============================================================================
-// LOGO COMPONENT (with graceful fallback)
+// LOGO COMPONENT (with inline SVG fallback for ConfirmAm)
 // ============================================================================
+const ConfirmAmSVG: React.FC<{ size: number; className?: string }> = ({ size, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} aria-label="ConfirmAm Logo">
+    <path d="M32 4L8 14v18c0 14.5 10.2 27.3 24 30 13.8-2.7 24-15.5 24-30V14L32 4z" fill="#401598" />
+    <path d="M32 8L12 16.5v15.5c0 12.5 8.8 23.5 20 26 11.2-2.5 20-13.5 20-26V16.5L32 8z" fill="#5835b0" />
+    <path d="M22 32l7 7 13-14" stroke="#6cf8bb" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+    <text x="32" y="52" textAnchor="middle" fill="#ffffff" fontSize="8" fontWeight="bold" fontFamily="sans-serif">C</text>
+  </svg>
+);
+
 const Logo: React.FC<{
   src: string;
   alt: string;
@@ -27,13 +36,13 @@ const Logo: React.FC<{
 }> = ({ src, alt, size = 24, fallbackIcon = 'verified_user', className = '' }) => {
   const [failed, setFailed] = useState(false);
 
+  if (alt === 'ConfirmAm' && failed) {
+    return <ConfirmAmSVG size={size} className={className} />;
+  }
+
   if (failed) {
     return (
-      <span
-        className={`material-symbols-outlined ${className}`}
-        style={{ fontSize: size }}
-        aria-label={alt}
-      >
+      <span className={`material-symbols-outlined ${className}`} style={{ fontSize: size }} aria-label={alt}>
         {fallbackIcon}
       </span>
     );
@@ -66,7 +75,7 @@ const SOURCE_LOGOS: Record<string, { src: string; fallback: string }> = {
 };
 
 // ============================================================================
-// LEGAL & COMPLIANCE (Comprehensive NDPR & Terms)
+// LEGAL & COMPLIANCE
 // ============================================================================
 const LegalContent: Record<string, { title: string; body: string }> = {
   terms: {
@@ -90,9 +99,7 @@ const LegalModal: React.FC<{ type: LegalType; onClose: () => void; onAccept?: ()
     <div className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
       <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl max-h-[85vh] flex flex-col">
         <h2 className="text-xl font-bold text-[#401598] mb-3">{c.title}</h2>
-        <div className="flex-1 overflow-y-auto pr-2 mb-4 text-sm text-gray-700 leading-relaxed whitespace-pre-line">
-          {c.body}
-        </div>
+        <div className="flex-1 overflow-y-auto pr-2 mb-4 text-sm text-gray-700 leading-relaxed whitespace-pre-line">{c.body}</div>
         <div className="flex gap-3">
           <button onClick={onClose} className="flex-1 h-12 rounded-2xl bg-gray-100 text-gray-700 font-bold active:scale-95">Close</button>
           {isAcceptable && (
@@ -131,25 +138,76 @@ const FooterLinks: React.FC<{ onOpen: (t: LegalType, onAccept?: () => void) => v
 );
 
 // ============================================================================
-// HOME HUB
+// HOME HUB (with Featured NAFDAC + Auto-scrolling Source Logos)
 // ============================================================================
 const HomeHub: React.FC<{ onNav: (s: AppScreen) => void; onVerify: (i: VerificationInput) => void; onOpenLegal: (t: LegalType, onAccept?: () => void) => void }> = ({ onNav, onVerify, onOpenLegal }) => {
   const [input, setInput] = useState('');
+
+  // Inject marquee animation CSS once
+  useEffect(() => {
+    const styleId = 'confirmam-marquee-styles';
+    if (document.getElementById(styleId)) return;
+    const style = document.createElement('style');
+    style.id = styleId;
+    style.textContent = `
+      @keyframes marquee-scroll {
+        0% { transform: translateX(0); }
+        100% { transform: translateX(-50%); }
+      }
+      .marquee-track {
+        animation: marquee-scroll 25s linear infinite;
+      }
+      .marquee-track:hover {
+        animation-play-state: paused;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .marquee-track { animation: none; }
+      }
+    `;
+    document.head.appendChild(style);
+    return () => {
+      const el = document.getElementById(styleId);
+      if (el) el.remove();
+    };
+  }, []);
+
   const handleVerify = () => {
     const v = input.trim().toUpperCase(); if (!v) return;
     const isB = /^\d{8,14}$/.test(v);
     onVerify(isB ? { barcode: v } : { nafdacNumber: v.includes('-') ? v : `${v.slice(0,2)}-${v.slice(2)}` });
   };
+
+  // Secondary sources for the scrolling marquee
+  const scrollingSources = [
+    { src: '/logos/openfoodfacts.png',   name: 'Open Food Facts',   fallback: 'restaurant' },
+    { src: '/logos/openbeautyfacts.png', name: 'Open Beauty Facts', fallback: 'face' },
+    { src: '/logos/gs1.png',             name: 'GS1 Global',        fallback: 'qr_code_scanner' },
+    { src: '/logos/upc.png',             name: 'UPC Database',      fallback: 'barcode_reader' },
+    { src: '/logos/nafdac.png',          name: 'EMDEX Pharma',      fallback: 'medication' },
+  ];
+
   return (
     <div className="flex flex-col w-full gap-6 pb-6 pt-2">
+      {/* Hero */}
       <section className="text-center px-1">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#6cf8bb]/30 text-[#006c49] mb-2 shadow-sm"><span className="w-2 h-2 rounded-full bg-[#006c49] animate-ping"></span><span className="text-[10px] font-bold uppercase">Nigeria Regulatory Shield</span></div>
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#6cf8bb]/30 text-[#006c49] mb-2 shadow-sm">
+          <span className="w-2 h-2 rounded-full bg-[#006c49] animate-ping"></span>
+          <span className="text-[10px] font-bold uppercase">Nigeria Regulatory Shield</span>
+        </div>
         <h1 className="text-3xl font-extrabold text-gray-900 tracking-tight">Check before you buy or swallow.</h1>
-        <p className="text-sm text-gray-500 mt-2">Instant verification cross-referencing NAFDAC, Open Food Facts & GS1.</p>
+        <p className="text-sm text-gray-500 mt-2">Instant verification cross-referencing 6 trusted registries.</p>
       </section>
+
+      {/* Scanner Card */}
       <section className="bg-white rounded-3xl p-5 shadow-lg relative overflow-hidden">
         <button onClick={() => onNav('camera')} className="w-full flex items-center justify-between p-4 bg-[#401598] rounded-2xl text-white shadow-lg active:scale-[0.98] transition-all mb-4">
-          <div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center"><Camera className="w-5 h-5" /></div><div className="text-left"><span className="font-bold block">Live OCR & Barcode Scan</span><span className="text-xs opacity-80">Point at carton or bottle</span></div></div>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center"><Camera className="w-5 h-5" /></div>
+            <div className="text-left">
+              <span className="font-bold block">Live OCR & Barcode Scan</span>
+              <span className="text-xs opacity-80">Point at carton or bottle</span>
+            </div>
+          </div>
           <span className="material-symbols-outlined">arrow_forward</span>
         </button>
         <div className="bg-gray-100 rounded-2xl p-3">
@@ -160,6 +218,8 @@ const HomeHub: React.FC<{ onNav: (s: AppScreen) => void; onVerify: (i: Verificat
           </div>
         </div>
       </section>
+
+      {/* Sample Products */}
       <section className="grid grid-cols-2 gap-3">
         {[{c:'A4-0123',n:'Emzor Paracetamol'},{c:'01-2345',n:'Peak Milk'},{c:'A2-0789',n:'Eva Water'},{c:'6156000100158',n:'Indomie'}].map(p => (
           <button key={p.c} onClick={() => onVerify(/^\d+$/.test(p.c) ? {barcode:p.c} : {nafdacNumber:p.c})} className="bg-white p-3 rounded-2xl shadow text-left active:scale-95">
@@ -170,29 +230,75 @@ const HomeHub: React.FC<{ onNav: (s: AppScreen) => void; onVerify: (i: Verificat
         ))}
       </section>
 
-      {/* TRUSTED SOURCES LOGO STRIP */}
+      {/* ========================================================================
+          TRUSTED SOURCES SECTION
+          - Featured NAFDAC card (primary source)
+          - Auto-scrolling marquee of other registries
+          ======================================================================== */}
       <section className="bg-white rounded-3xl p-5 shadow-sm">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 text-center mb-4">
-          Verified Against Official Registries
-        </p>
-        <div className="flex items-center justify-center gap-6 flex-wrap">
-          {[
-            { src: '/logos/nafdac.png',        name: 'NAFDAC Greenbook',  icon: 'health_and_safety' },
-            { src: '/logos/openfoodfacts.png', name: 'Open Food Facts',   icon: 'restaurant' },
-            { src: '/logos/gs1.png',           name: 'GS1 Barcode',       icon: 'qr_code_scanner' },
-          ].map((s) => (
-            <div key={s.name} className="flex flex-col items-center gap-1.5">
-              <div className="w-12 h-12 rounded-xl bg-gray-50 flex items-center justify-center overflow-hidden p-1.5">
-                <Logo src={s.src} alt={s.name} size={36} fallbackIcon={s.icon} className="text-[#401598]" />
-              </div>
-              <span className="text-[9px] font-bold text-gray-500 text-center max-w-[70px] leading-tight">
-                {s.name}
-              </span>
-            </div>
-          ))}
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Trusted Registries</p>
+            <h3 className="text-sm font-extrabold text-gray-900 mt-0.5">Verified Against 6 Sources</h3>
+          </div>
+          <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-[#6cf8bb]/30">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#006c49] animate-pulse"></span>
+            <span className="text-[9px] font-bold text-[#006c49] uppercase">Live</span>
+          </div>
         </div>
+
+        {/* Featured NAFDAC Card (Primary Source) */}
+        <div className="bg-gradient-to-br from-[#e8ddff]/40 to-white rounded-2xl p-4 flex items-center gap-4 border border-[#401598]/10 mb-4">
+          <div className="w-14 h-14 rounded-xl bg-white flex items-center justify-center p-2 shadow-sm shrink-0">
+            <Logo src="/logos/nafdac.png" alt="NAFDAC" size={40} fallbackIcon="health_and_safety" className="text-[#401598]" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 mb-1">
+              <span className="text-[9px] font-bold uppercase tracking-wider text-[#401598] bg-[#401598]/10 px-2 py-0.5 rounded-full">Primary Source</span>
+            </div>
+            <p className="font-bold text-gray-900 text-sm">NAFDAC Greenbook</p>
+            <p className="text-xs text-gray-500">8,949 registered products</p>
+          </div>
+          <div className="w-10 h-10 rounded-full bg-[#6cf8bb]/30 flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[#006c49] text-xl" style={{ fontVariationSettings: "'FILL' 1" }}>verified</span>
+          </div>
+        </div>
+
+        {/* Auto-scrolling Marquee of Other Sources */}
+        <div className="relative">
+          {/* Left fade mask */}
+          <div className="absolute left-0 top-0 bottom-0 w-8 bg-gradient-to-r from-white to-transparent z-10 pointer-events-none" />
+          {/* Right fade mask */}
+          <div className="absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-white to-transparent z-10 pointer-events-none" />
+
+          <div className="marquee-track flex gap-4 w-max py-2">
+            {/* First set of logos */}
+            {scrollingSources.map((s, idx) => (
+              <div key={`a-${idx}`} className="flex flex-col items-center gap-1.5 group">
+                <div className="w-14 h-14 rounded-xl bg-gray-50 flex items-center justify-center p-2 group-hover:bg-[#e8ddff]/30 group-hover:scale-105 transition-all">
+                  <Logo src={s.src} alt={s.name} size={40} fallbackIcon={s.fallback} className="text-[#401598]" />
+                </div>
+                <span className="text-[9px] font-bold text-gray-500 text-center max-w-[70px] leading-tight whitespace-nowrap">
+                  {s.name}
+                </span>
+              </div>
+            ))}
+            {/* Duplicate set for seamless loop */}
+            {scrollingSources.map((s, idx) => (
+              <div key={`b-${idx}`} className="flex flex-col items-center gap-1.5 group">
+                <div className="w-14 h-14 rounded-xl bg-gray-50 flex items-center justify-center p-2 group-hover:bg-[#e8ddff]/30 group-hover:scale-105 transition-all">
+                  <Logo src={s.src} alt={s.name} size={40} fallbackIcon={s.fallback} className="text-[#401598]" />
+                </div>
+                <span className="text-[9px] font-bold text-gray-500 text-center max-w-[70px] leading-tight whitespace-nowrap">
+                  {s.name}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
         <p className="text-[9px] text-gray-400 text-center mt-4 leading-relaxed">
-          ConfirmAm is an independent tool and is not officially affiliated with or endorsed by NAFDAC.
+          ConfirmAm is an independent tool and is not officially affiliated with or endorsed by any listed registry.
         </p>
       </section>
 
@@ -621,8 +727,14 @@ const ProfileScreen: React.FC<{ user: UserProfile; onUpdate: (u: UserProfile) =>
     <div className="min-h-screen bg-gray-50 p-5 pb-24">
       <div className="bg-white rounded-3xl p-5 shadow-sm mb-4 relative overflow-hidden">
         <div className="flex items-center gap-4">
-          <div className="w-16 h-16 bg-[#e8ddff] rounded-2xl flex items-center justify-center"><span className="material-symbols-outlined text-[#401598] text-3xl">person</span></div>
-          <div><h1 className="text-xl font-bold text-gray-900">{user.fullName}</h1><p className="text-sm text-gray-500">{user.email}</p><p className="text-sm text-gray-500">{user.phone}</p></div>
+          <div className="w-16 h-16 bg-[#e8ddff] rounded-2xl flex items-center justify-center p-1 overflow-hidden">
+            <Logo src="/logos/confirmam.png" alt="ConfirmAm" size={48} fallbackIcon="person" className="text-[#401598]" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h1 className="text-xl font-bold text-gray-900 truncate">{user.fullName}</h1>
+            <p className="text-sm text-gray-500 truncate">{user.email}</p>
+            <p className="text-sm text-gray-500">{user.phone}</p>
+          </div>
         </div>
         <div className="mt-4 p-3 bg-[#e8ddff]/50 rounded-2xl flex justify-between items-center"><span className="font-bold text-[#401598] text-sm">{user.role==='merchant'?'Licensed Pharmacist':'Community Scout'} • Tier 2</span><span className="bg-white px-2 py-1 rounded-full text-[10px] font-bold text-[#401598]">Top 5%</span></div>
       </div>
@@ -652,7 +764,7 @@ const ProfileScreen: React.FC<{ user: UserProfile; onUpdate: (u: UserProfile) =>
 };
 
 // ============================================================================
-// AUTH SCREENS
+// AUTH SCREENS (with ConfirmAm logo)
 // ============================================================================
 const SignInScreen: React.FC<{ onGoSignUp: () => void; onBack: () => void }> = ({ onGoSignUp, onBack }) => {
   const [method, setMethod] = useState<'email'|'phone'>('email'); const [email, setEmail] = useState(''); const [phone, setPhone] = useState(''); const [pass, setPass] = useState(''); const [load, setLoad] = useState(false); const [err, setErr] = useState('');
@@ -667,7 +779,13 @@ const SignInScreen: React.FC<{ onGoSignUp: () => void; onBack: () => void }> = (
   return (
     <div className="min-h-screen bg-white p-5 flex flex-col">
       <header className="flex items-center gap-3 mb-8"><button onClick={onBack} className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center"><ArrowLeft className="w-5 h-5" /></button><h1 className="text-lg font-bold">Sign In</h1></header>
-      <div className="text-center mb-8"><div className="w-16 h-16 bg-[#e8ddff] rounded-3xl flex items-center justify-center mx-auto mb-4"><span className="material-symbols-outlined text-[#401598] text-3xl">verified_user</span></div><h2 className="text-2xl font-extrabold text-gray-900">Welcome Back</h2><p className="text-sm text-gray-500 mt-2">Sign in to access your logs and reports.</p></div>
+      <div className="text-center mb-8">
+        <div className="w-20 h-20 bg-[#e8ddff] rounded-3xl flex items-center justify-center mx-auto mb-4 p-2">
+          <Logo src="/logos/confirmam.png" alt="ConfirmAm" size={64} fallbackIcon="verified_user" className="text-[#401598]" />
+        </div>
+        <h2 className="text-2xl font-extrabold text-gray-900">Welcome Back</h2>
+        <p className="text-sm text-gray-500 mt-2">Sign in to access your logs and reports.</p>
+      </div>
       <form onSubmit={submit} className="space-y-4 flex-1">
         <div className="flex bg-gray-100 p-1 rounded-xl">
           <button type="button" onClick={()=>setMethod('email')} className={`flex-1 py-2 rounded-lg font-bold text-sm ${method==='email'?'bg-white shadow text-[#401598]':'text-gray-500'}`}>Email</button>
@@ -720,7 +838,13 @@ const SignUpScreen: React.FC<{ onSignUp: () => void; onGoSignIn: () => void; onB
   return (
     <div className="min-h-screen bg-gray-50 p-5 flex flex-col">
       <header className="flex items-center gap-3 mb-6"><button onClick={onBack} className="w-10 h-10 bg-white rounded-full shadow flex items-center justify-center"><ArrowLeft className="w-5 h-5" /></button><h1 className="text-lg font-bold">Sign Up</h1></header>
-      <div className="text-center mb-6"><div className="w-16 h-16 bg-[#e8ddff] rounded-full flex items-center justify-center mx-auto mb-3"><span className="material-symbols-outlined text-[#401598] text-3xl">verified_user</span></div><h2 className="text-2xl font-extrabold text-gray-900">Create Account</h2><p className="text-sm text-gray-500">Protect yourself against counterfeit drugs.</p></div>
+      <div className="text-center mb-6">
+        <div className="w-20 h-20 bg-[#e8ddff] rounded-full flex items-center justify-center mx-auto mb-3 p-2">
+          <Logo src="/logos/confirmam.png" alt="ConfirmAm" size={64} fallbackIcon="verified_user" className="text-[#401598]" />
+        </div>
+        <h2 className="text-2xl font-extrabold text-gray-900">Create Account</h2>
+        <p className="text-sm text-gray-500">Protect yourself against counterfeit drugs.</p>
+      </div>
       
       <div className="flex bg-white p-1 rounded-xl shadow-sm mb-4">
         <button type="button" onClick={()=>setRole('consumer')} className={`flex-1 py-2 rounded-lg font-bold text-sm ${role==='consumer'?'bg-[#401598] text-white':'text-gray-500'}`}>Individual</button>
