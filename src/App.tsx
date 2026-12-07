@@ -16,6 +16,56 @@ interface UserProfile {
 }
 
 // ============================================================================
+// LOGO COMPONENT (with graceful fallback)
+// ============================================================================
+const Logo: React.FC<{
+  src: string;
+  alt: string;
+  size?: number;
+  fallbackIcon?: string;
+  className?: string;
+}> = ({ src, alt, size = 24, fallbackIcon = 'verified_user', className = '' }) => {
+  const [failed, setFailed] = useState(false);
+
+  if (failed) {
+    return (
+      <span
+        className={`material-symbols-outlined ${className}`}
+        style={{ fontSize: size }}
+        aria-label={alt}
+      >
+        {fallbackIcon}
+      </span>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      width={size}
+      height={size}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className={`object-contain ${className}`}
+      style={{ width: size, height: size }}
+    />
+  );
+};
+
+// Map verification source IDs → logo files
+const SOURCE_LOGOS: Record<string, { src: string; fallback: string }> = {
+  nafdac_greenbook:  { src: '/logos/nafdac.png',          fallback: 'health_and_safety' },
+  apify_nafdac:      { src: '/logos/nafdac.png',          fallback: 'health_and_safety' },
+  emdex:             { src: '/logos/nafdac.png',          fallback: 'medication' },
+  open_food_facts:   { src: '/logos/openfoodfacts.png',   fallback: 'restaurant' },
+  open_beauty_facts: { src: '/logos/openbeautyfacts.png', fallback: 'face' },
+  upc_database:      { src: '/logos/upc.png',             fallback: 'barcode_reader' },
+  go_upc:            { src: '/logos/gs1.png',             fallback: 'qr_code_scanner' },
+  nafdac_format:     { src: '/logos/nafdac.png',          fallback: 'tag' },
+};
+
+// ============================================================================
 // LEGAL & COMPLIANCE (Comprehensive NDPR & Terms)
 // ============================================================================
 const LegalContent: Record<string, { title: string; body: string }> = {
@@ -119,6 +169,33 @@ const HomeHub: React.FC<{ onNav: (s: AppScreen) => void; onVerify: (i: Verificat
           </button>
         ))}
       </section>
+
+      {/* TRUSTED SOURCES LOGO STRIP */}
+      <section className="bg-white rounded-3xl p-5 shadow-sm">
+        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 text-center mb-4">
+          Verified Against Official Registries
+        </p>
+        <div className="flex items-center justify-center gap-6 flex-wrap">
+          {[
+            { src: '/logos/nafdac.png',        name: 'NAFDAC Greenbook',  icon: 'health_and_safety' },
+            { src: '/logos/openfoodfacts.png', name: 'Open Food Facts',   icon: 'restaurant' },
+            { src: '/logos/gs1.png',           name: 'GS1 Barcode',       icon: 'qr_code_scanner' },
+          ].map((s) => (
+            <div key={s.name} className="flex flex-col items-center gap-1.5">
+              <div className="w-12 h-12 rounded-xl bg-gray-50 flex items-center justify-center overflow-hidden p-1.5">
+                <Logo src={s.src} alt={s.name} size={36} fallbackIcon={s.icon} className="text-[#401598]" />
+              </div>
+              <span className="text-[9px] font-bold text-gray-500 text-center max-w-[70px] leading-tight">
+                {s.name}
+              </span>
+            </div>
+          ))}
+        </div>
+        <p className="text-[9px] text-gray-400 text-center mt-4 leading-relaxed">
+          ConfirmAm is an independent tool and is not officially affiliated with or endorsed by NAFDAC.
+        </p>
+      </section>
+
       <FooterLinks onOpen={onOpenLegal} />
     </div>
   );
@@ -383,7 +460,15 @@ const SourceCard: React.FC<{ source: SourceResult }> = ({ source }) => {
   return (
     <div className={`${bg} border rounded-xl overflow-hidden`}>
       <button onClick={() => setExp(!exp)} className="w-full p-3 flex items-center gap-2 text-left">
-        <span className="text-lg">{source.icon}</span>
+        <div className="w-7 h-7 rounded-lg bg-white flex items-center justify-center shrink-0 overflow-hidden">
+          <Logo
+            src={SOURCE_LOGOS[source.id]?.src || '/logos/confirmam.png'}
+            alt={source.name}
+            size={22}
+            fallbackIcon={SOURCE_LOGOS[source.id]?.fallback || 'database'}
+            className="text-gray-600"
+          />
+        </div>
         <span className="text-sm font-bold text-gray-800 flex-1">{source.name}</span>
         <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${badge}`}>{source.status.replace('_',' ')}</span>
         <span className={`text-xs transition-transform ${exp?'rotate-180':''}`}>▾</span>
@@ -613,7 +698,7 @@ const SignUpScreen: React.FC<{ onSignUp: () => void; onGoSignIn: () => void; onB
   const validPass = pass.length >= 8 && /\d/.test(pass) && /[!@#$%^&*]/.test(pass); const matchPass = pass === confPass && confPass.length > 0;
 
   const handleOpenLegal = (type: LegalType) => {
-    onOpenLegal(type, () => setTerms(true)); // Smart accept: clicking "I Accept" checks the box
+    onOpenLegal(type, () => setTerms(true));
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -627,7 +712,7 @@ const SignUpScreen: React.FC<{ onSignUp: () => void; onGoSignIn: () => void; onB
       if (error) throw error;
       if (data.user) { 
         await updateProfile(data.user.id, { full_name: name, phone: phone.startsWith('+234')?phone:`+234${phone}`, email, state, role, recall_alerts_enabled: alerts }); 
-        onSignUp(); // Triggers auth state change -> goes to Home
+        onSignUp();
       }
     } catch (e: any) { setErr(e.message || 'Signup failed. Try again.'); } finally { setLoad(false); }
   };
@@ -705,7 +790,6 @@ function App() {
   const [load, setLoad] = useState(true);
   const [legal, setLegal] = useState<{ type: LegalType; onAccept?: () => void } | null>(null);
 
-  // AUTHENTICATION & SESSION MANAGEMENT
   useEffect(() => {
     const checkSession = async () => {
       try {
@@ -718,7 +802,7 @@ function App() {
             scansVerified:p.scans_verified||0, fakesCaught:p.fakes_caught||0,
             recallAlertsEnabled:p.recall_alerts_enabled??true, biometricEnabled:p.biometric_enabled??false
           });
-          setScreen('home'); // Redirect to Home Dashboard after login/signup
+          setScreen('home');
         }
       } catch {} finally { setLoad(false); }
     };
@@ -734,7 +818,7 @@ function App() {
             scansVerified:p.scans_verified||0, fakesCaught:p.fakes_caught||0,
             recallAlertsEnabled:p.recall_alerts_enabled??true, biometricEnabled:p.biometric_enabled??false
           });
-          setScreen('home'); // Redirect to Home Dashboard
+          setScreen('home');
         } catch {}
       } else if (ev === 'SIGNED_OUT') { setUser(null); setScreen('signin'); }
     });
@@ -807,7 +891,9 @@ function App() {
         <header className="fixed top-0 w-full z-50 pt-safe bg-white/90 backdrop-blur-xl shadow-sm">
           <div className="h-16 px-4 max-w-md mx-auto flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <div className="w-10 h-10 rounded-xl bg-[#5835b0] flex items-center justify-center text-white shadow-md"><Shield className="w-5 h-5" /></div>
+              <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shadow-md overflow-hidden p-1">
+                <Logo src="/logos/confirmam.png" alt="ConfirmAm" size={32} fallbackIcon="verified_user" className="text-[#401598]" />
+              </div>
               <div className="flex items-center gap-1"><span className="font-bold text-[#401598] tracking-tight">ConfirmAm</span><span className="px-1.5 py-0.5 rounded-full bg-[#6cf8bb] text-[#006c49] text-[10px] font-bold uppercase">NG</span></div>
             </div>
             <button onClick={() => setScreen('profile')} className="w-9 h-9 rounded-full bg-[#e8ddff] flex items-center justify-center text-[#401598] active:scale-95"><span className="material-symbols-outlined text-[20px]">person</span></button>
