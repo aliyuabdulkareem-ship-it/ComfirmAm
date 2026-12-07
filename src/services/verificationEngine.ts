@@ -1,22 +1,18 @@
 /**
- * Multi-Source Verification Engine
+ * Multi-Source Verification Engine (v2.0 - Optimized)
  * 
  * Coordinates verification across multiple data sources:
- * 1. Open Food Facts API (free, works for food/beverages)
- * 2. Open Beauty Facts API (free, works for cosmetics)
- * 3. UPC Database (free, barcode lookup)
- * 4. Go-UPC API (barcode lookup via serverless proxy)
- * 5. NAFDAC Greenbook (via serverless proxy)
- * 6. EMDEX API (pharmaceuticals - 15,000+ drugs)
- * 7. Apify NAFDAC Scraper (packaged foods, water, cosmetics)
- * 8. Camera OCR (batch number, expiry date, manufacturer extraction)
+ * 1. NAFDAC Greenbook (Direct Serverless Proxy)
+ * 2. EMDEX API (Pharmaceuticals)
+ * 3. Open Food Facts API (Free, food/beverages)
+ * 4. Open Beauty Facts API (Free, cosmetics)
+ * 5. Free Global Barcode API (No API key required)
+ * 6. Community Reports (Internal user-reported flags)
  */
 
 import { lookupByBarcode } from './openFoodFacts';
 import { lookupBeautyByBarcode } from './openBeautyFactsService';
-import { lookupBuycottByBarcode } from './buycottService';
 import { verifyByNafdac as searchEMDEXAPI } from './emdexService';
-import { searchByNRN as searchApifyNAFDACAPI } from './apifyNafdacService';
 
 // ============================================================================
 // TYPES
@@ -25,7 +21,6 @@ import { searchByNRN as searchApifyNAFDACAPI } from './apifyNafdacService';
 export type VerificationStatus = 'safe' | 'warning' | 'counterfeit' | 'pending';
 export type ProductCategory = 'pharmaceutical' | 'cosmetics' | 'food' | 'beverage' | 'water' | 'household' | 'other';
 
-// Full NAFDAC product record (from the Greenbook DataTables endpoint)
 export interface NafdacProduct {
   nrn: string;
   productName: string;
@@ -52,9 +47,7 @@ export interface SourceResult {
   details?: string;
   error?: string;
   icon: string;
-  /** Full NAFDAC record — used by the UI to render the Product Details panel */
   nafdacProduct?: NafdacProduct;
-  /** Generic product details — used by ALL sources for the expandable details panel */
   productDetails?: Record<string, string>;
 }
 
@@ -62,7 +55,6 @@ export interface VerificationInput {
   nafdacNumber?: string;
   barcode?: string;
   productName?: string;
-  // Camera OCR-extracted fields
   batchNumber?: string;
   expiryDate?: string;
   ocrManufacturer?: string;
@@ -76,7 +68,6 @@ export interface VerificationResult {
   category?: ProductCategory;
   nafdacNumber?: string;
   barcode?: string;
-  // Camera OCR-extracted fields passed to UI
   batchNumber?: string;
   expiryDate?: string;
   ocrManufacturer?: string;
@@ -124,16 +115,10 @@ export function validateNafdacFormat(nafdacNumber: string): {
   category?: string;
   categoryLabel?: string;
 } {
-  if (!nafdacNumber) {
-    return { valid: false, normalized: '' };
-  }
-
+  if (!nafdacNumber) return { valid: false, normalized: '' };
   const cleaned = nafdacNumber.trim().toUpperCase().replace(/\s+/g, '');
   const match = cleaned.match(/^([A-Z0-9]{2})-?(\d{4,8})$/);
-  
-  if (!match) {
-    return { valid: false, normalized: cleaned };
-  }
+  if (!match) return { valid: false, normalized: cleaned };
 
   const prefix = match[1];
   const prefixInfo = NAFDAC_PREFIX_MAP[prefix];
@@ -148,26 +133,7 @@ export function validateNafdacFormat(nafdacNumber: string): {
 }
 
 // ============================================================================
-// MOCK NAFDAC DATABASE (Testing Only - NOT used in production)
-// ============================================================================
-
-interface MockProduct {
-  nafdacNumber: string;
-  productName: string;
-  manufacturer: string;
-  category: ProductCategory;
-  barcode?: string;
-}
-
-const MOCK_DATABASE: MockProduct[] = [];
-
-function lookupMockDatabase(nafdacNumber?: string, barcode?: string): MockProduct | null {
-  // DISABLED: Don't use mock database in production
-  return null;
-}
-
-// ============================================================================
-// SERVERLESS API CALLS
+// SOURCE VERIFICATION FUNCTIONS
 // ============================================================================
 
 async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult> {
@@ -177,26 +143,6 @@ async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult
     });
     
     if (!response.ok) {
-      const mock = lookupMockDatabase(nafdacNumber);
-      if (mock) {
-        return {
-          id: 'nafdac_greenbook',
-          name: 'NAFDAC Registry (Cached)',
-          status: 'found',
-          confidence: 85,
-          productName: mock.productName,
-          manufacturer: mock.manufacturer,
-          category: mock.category,
-          details: `Found in local database: ${mock.productName}`,
-          icon: '🏛️',
-          productDetails: {
-            'Product Name': mock.productName,
-            'Manufacturer': mock.manufacturer,
-            'Category': mock.category,
-            'NAFDAC Number': mock.nafdacNumber,
-          },
-        };
-      }
       return {
         id: 'nafdac_greenbook',
         name: 'NAFDAC Registry',
@@ -208,7 +154,6 @@ async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult
     }
 
     const data = await response.json();
-    
     if (data.found && data.product) {
       const p = data.product as NafdacProduct;
       const statusLower = (p.status || '').toLowerCase();
@@ -240,32 +185,17 @@ async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult
           'Status': p.status || 'Unknown',
         },
       };
-    } else {
-      return {
-        id: 'nafdac_greenbook',
-        name: 'NAFDAC Greenbook',
-        status: 'not_found',
-        confidence: 0,
-        details: data.error || 'Product not found in NAFDAC Greenbook',
-        icon: '🏛️'
-      };
-    }
-  } catch (error) {
-    const mock = lookupMockDatabase(nafdacNumber);
-    if (mock) {
-      return {
-        id: 'nafdac_greenbook',
-        name: 'NAFDAC Registry (Cached)',
-        status: 'found',
-        confidence: 80,
-        productName: mock.productName,
-        manufacturer: mock.manufacturer,
-        category: mock.category,
-        details: `Found in local database (online registry unavailable)`,
-        icon: '🏛️',
-      };
     }
     
+    return {
+      id: 'nafdac_greenbook',
+      name: 'NAFDAC Greenbook',
+      status: 'not_found',
+      confidence: 0,
+      details: data.error || 'Product not found in NAFDAC Greenbook',
+      icon: '🏛️'
+    };
+  } catch (error) {
     return {
       id: 'nafdac_greenbook',
       name: 'NAFDAC Registry',
@@ -278,74 +208,9 @@ async function verifyNafdacGreenbook(nafdacNumber: string): Promise<SourceResult
   }
 }
 
-async function verifyBarcodeGoUpc(barcode: string): Promise<SourceResult> {
-  try {
-    const response = await fetch(`/api/verify-barcode?code=${encodeURIComponent(barcode)}`, {
-      signal: AbortSignal.timeout(10000)
-    });
-    
-    if (!response.ok) {
-      return {
-        id: 'go_upc',
-        name: 'Barcode Database',
-        status: 'skipped',
-        confidence: 0,
-        details: 'Barcode verification service unavailable',
-        icon: '📊'
-      };
-    }
-
-    const data = await response.json();
-    
-    if (data.found) {
-      return {
-        id: 'go_upc',
-        name: data.source === 'open_food_facts' ? 'Open Food Facts' : 'Go-UPC Database',
-        status: 'found',
-        confidence: 85,
-        productName: data.productName,
-        manufacturer: data.manufacturer,
-        category: data.category,
-        details: `Barcode verified. Product: ${data.productName}`,
-        icon: data.source === 'open_food_facts' ? '🥫' : '📊',
-        productDetails: {
-          'Product Name': data.productName || 'Unknown',
-          'Manufacturer': data.manufacturer || 'Unknown',
-          'Category': data.category || 'Unknown',
-          'Source': data.source === 'open_food_facts' ? 'Open Food Facts' : 'Go-UPC',
-          'Barcode': barcode,
-        },
-      };
-    } else {
-      return {
-        id: 'go_upc',
-        name: 'Barcode Database',
-        status: 'not_found',
-        confidence: 0,
-        details: 'Barcode not found in global database',
-        icon: '📊'
-      };
-    }
-  } catch (error) {
-    return {
-      id: 'go_upc',
-      name: 'Barcode Database',
-      status: 'error',
-      confidence: 0,
-      error: error instanceof Error ? error.message : 'Network error',
-      icon: '📊'
-    };
-  }
-}
-
-// ============================================================================
-// EMDEX API VERIFICATION (Pharmaceuticals)
-// ============================================================================
-
 async function verifyEMDEXSource(nafdacNumber: string): Promise<SourceResult> {
   try {
     const result = await searchEMDEXAPI(nafdacNumber);
-    
     if (result.found && result.product) {
       return {
         id: 'emdex',
@@ -368,16 +233,15 @@ async function verifyEMDEXSource(nafdacNumber: string): Promise<SourceResult> {
           'Status': result.product.status,
         },
       };
-    } else {
-      return {
-        id: 'emdex',
-        name: 'EMDEX (Pharma)',
-        status: 'not_found',
-        confidence: 0,
-        details: result.error || 'Product not found in EMDEX database',
-        icon: '💊'
-      };
     }
+    return {
+      id: 'emdex',
+      name: 'EMDEX (Pharma)',
+      status: 'not_found',
+      confidence: 0,
+      details: result.error || 'Product not found in EMDEX database',
+      icon: '💊'
+    };
   } catch (error) {
     return {
       id: 'emdex',
@@ -390,54 +254,89 @@ async function verifyEMDEXSource(nafdacNumber: string): Promise<SourceResult> {
   }
 }
 
-// ============================================================================
-// APIFY NAFDAC SCRAPER (Packaged Foods, Water, Cosmetics)
-// ============================================================================
-
-async function verifyApifyNAFDACSource(nafdacNumber: string): Promise<SourceResult> {
+async function verifyFreeBarcodeAPI(barcode: string): Promise<SourceResult> {
   try {
-    const result = await searchApifyNAFDACAPI(nafdacNumber);
+    // barcodeapi.org is free and doesn't require an API key for basic lookups
+    const response = await fetch(`https://api.barcodeapi.org/v1/${barcode}`, {
+      signal: AbortSignal.timeout(5000)
+    });
     
-    if (result.found && result.product) {
+    if (!response.ok) {
+      return { id: 'free_barcode_api', name: 'Global Barcode DB', status: 'skipped', confidence: 0, details: 'Service unavailable', icon: '🌐' };
+    }
+
+    const data = await response.json();
+    if (data && data.length > 0 && data[0].product) {
+      const product = data[0].product;
       return {
-        id: 'apify_nafdac',
-        name: 'NAFDAC Registry (Apify)',
+        id: 'free_barcode_api',
+        name: 'Global Barcode DB',
         status: 'found',
-        confidence: result.confidence,
-        productName: result.product.productName,
-        manufacturer: result.product.manufacturer,
-        category: result.product.category.toLowerCase() as ProductCategory,
-        details: `Verified in NAFDAC Registry: ${result.product.productName} (${result.product.status})`,
-        icon: '🏛️',
+        confidence: 75,
+        productName: product.name,
+        manufacturer: product.brand || 'Unknown',
+        category: 'other',
+        details: `Found: ${product.name}`,
+        icon: '🌐',
         productDetails: {
-          'NRN': result.product.nrn,
-          'Product Name': result.product.productName,
-          'Manufacturer': result.product.manufacturer,
-          'Category': result.product.category,
-          'Status': result.product.status,
-          ...(result.product.approvalDate ? { 'Approval Date': result.product.approvalDate } : {}),
-          ...(result.product.expiryDate ? { 'Expiry Date': result.product.expiryDate } : {}),
-          ...(result.product.packSize ? { 'Pack Size': result.product.packSize } : {}),
-        },
-      };
-    } else {
-      return {
-        id: 'apify_nafdac',
-        name: 'NAFDAC Registry (Apify)',
-        status: 'not_found',
-        confidence: 0,
-        details: result.error || 'Product not found in NAFDAC registry',
-        icon: '🏛️'
+          'Product Name': product.name || 'Unknown',
+          'Brand': product.brand || 'Unknown',
+          'Category': product.category || 'N/A',
+          'Barcode': barcode,
+        }
       };
     }
+    
+    return { id: 'free_barcode_api', name: 'Global Barcode DB', status: 'not_found', confidence: 0, details: 'Barcode not found in free global database', icon: '🌐' };
+  } catch (error) {
+    return { id: 'free_barcode_api', name: 'Global Barcode DB', status: 'error', confidence: 0, error: 'Network error', icon: '🌐' };
+  }
+}
+
+async function checkCommunityReports(nafdacNumber?: string): Promise<SourceResult> {
+  if (!nafdacNumber) {
+    return { id: 'community_reports', name: 'Community Alerts', status: 'skipped', confidence: 0, details: 'No NAFDAC number provided for community check.', icon: '🛡️' };
+  }
+  try {
+    const response = await fetch(`/api/check-reports?nafdac=${encodeURIComponent(nafdacNumber)}`, {
+      signal: AbortSignal.timeout(5000)
+    });
+    
+    if (!response.ok) throw new Error('API failed');
+    const data = await response.json();
+
+    if (data.reportCount > 0) {
+      return {
+        id: 'community_reports',
+        name: 'Community Alerts',
+        status: 'found', 
+        confidence: 30, 
+        details: `⚠️ ${data.reportCount} user(s) have reported this NAFDAC number as suspicious.`,
+        icon: '🚨',
+        productDetails: {
+          'Alert Level': data.reportCount >= 3 ? 'HIGH RISK' : 'MODERATE',
+          'Total Reports': data.reportCount.toString(),
+          'Last Reported': data.lastReportDate ? new Date(data.lastReportDate).toLocaleDateString() : 'Recently',
+        }
+      };
+    }
+
+    return {
+      id: 'community_reports',
+      name: 'Community Alerts',
+      status: 'not_found', 
+      confidence: 100,
+      details: '✅ No community reports filed against this product.',
+      icon: '🛡️'
+    };
   } catch (error) {
     return {
-      id: 'apify_nafdac',
-      name: 'NAFDAC Registry (Apify)',
-      status: 'error',
+      id: 'community_reports',
+      name: 'Community Alerts',
+      status: 'skipped',
       confidence: 0,
-      error: error instanceof Error ? error.message : 'Network error',
-      icon: '🏛️'
+      details: 'Could not check community reports.',
+      icon: '🛡️'
     };
   }
 }
@@ -476,7 +375,7 @@ export async function runMultiSourceVerification(
     });
   }
 
-  // Step 2: Check NAFDAC Greenbook
+  // Step 2: Check NAFDAC Greenbook (Direct)
   if (input.nafdacNumber) {
     onProgress?.('verifying', 'NAFDAC Registry');
     const nafdacResult = await verifyNafdacGreenbook(input.nafdacNumber);
@@ -489,7 +388,7 @@ export async function runMultiSourceVerification(
     }
   }
 
-  // Step 2.5: Check EMDEX (for pharmaceuticals)
+  // Step 3: Check EMDEX (for pharmaceuticals only)
   if (input.nafdacNumber && nafdacPrefixCategory?.toLowerCase().includes('pharma')) {
     onProgress?.('verifying', 'EMDEX Pharma Database');
     const emdexResult = await verifyEMDEXSource(input.nafdacNumber);
@@ -502,24 +401,10 @@ export async function runMultiSourceVerification(
     }
   }
 
-  // Step 2.6: Check Apify NAFDAC Scraper (for packaged foods, water, cosmetics)
-  if (input.nafdacNumber && !nafdacPrefixCategory?.toLowerCase().includes('pharma')) {
-    onProgress?.('verifying', 'NAFDAC Registry (Apify)');
-    const apifyResult = await verifyApifyNAFDACSource(input.nafdacNumber);
-    sources.push(apifyResult);
-    
-    if (apifyResult.status === 'found') {
-      productName = productName || apifyResult.productName;
-      manufacturer = manufacturer || apifyResult.manufacturer;
-      if (apifyResult.category) category = apifyResult.category as ProductCategory;
-    }
-  }
-
-  // Step 3: Check Open Food Facts (via barcode proxy)
+  // Step 4: Check Open Food Facts (via barcode)
   if (input.barcode) {
     onProgress?.('verifying', 'Open Food Facts');
     const offResult = await lookupByBarcode(input.barcode);
-    
     sources.push({
       id: 'open_food_facts',
       name: 'Open Food Facts',
@@ -547,18 +432,16 @@ export async function runMultiSourceVerification(
         }
       } : {}),
     });
-
     if (offResult.found && offResult.product) {
       productName = productName || offResult.product.product_name;
       manufacturer = manufacturer || offResult.product.brands;
     }
   }
 
-  // Step 3.5: Check Open Beauty Facts (for cosmetics)
+  // Step 5: Check Open Beauty Facts (for cosmetics)
   if (input.barcode) {
     onProgress?.('verifying', 'Open Beauty Facts');
     const obfResult = await lookupBeautyByBarcode(input.barcode);
-    
     sources.push({
       id: 'open_beauty_facts',
       name: 'Open Beauty Facts',
@@ -583,7 +466,6 @@ export async function runMultiSourceVerification(
         }
       } : {}),
     });
-
     if (obfResult.found && obfResult.product) {
       productName = productName || obfResult.product.product_name;
       manufacturer = manufacturer || obfResult.product.brands;
@@ -591,93 +473,49 @@ export async function runMultiSourceVerification(
     }
   }
 
-  // Step 3.6: Check UPC Database (free barcode lookup)
+  // Step 6: Check Free Global Barcode API (Fallback)
   if (input.barcode) {
-    onProgress?.('verifying', 'UPC Database');
-    const upcResult = await lookupBuycottByBarcode(input.barcode);
-    
-    sources.push({
-      id: 'upc_database',
-      name: 'UPC Database',
-      status: upcResult.found ? 'found' : 'not_found',
-      confidence: upcResult.confidence,
-      productName: upcResult.product?.name,
-      manufacturer: upcResult.product?.brand,
-      category: upcResult.product?.categories?.[0] || 'other',
-      details: upcResult.found 
-        ? `Found: ${upcResult.product?.name} by ${upcResult.product?.brand || 'Unknown'}`
-        : upcResult.error || 'Product not in UPC Database',
-      icon: '📊',
-      ...(upcResult.found && upcResult.product ? {
-        productDetails: {
-          'Product Name': upcResult.product.name || 'Unknown',
-          'Brand': upcResult.product.brand || 'Unknown',
-          'Category': upcResult.product.categories?.[0] || 'N/A',
-          'Description': upcResult.product.description || 'N/A',
-          'Barcode': input.barcode,
-        }
-      } : {}),
-    });
-
-    if (upcResult.found && upcResult.product) {
-      productName = productName || upcResult.product.name;
-      manufacturer = manufacturer || upcResult.product.brand;
+    onProgress?.('verifying', 'Global Barcode DB');
+    const freeBarcodeResult = await verifyFreeBarcodeAPI(input.barcode);
+    sources.push(freeBarcodeResult);
+    if (freeBarcodeResult.status === 'found') {
+      productName = productName || freeBarcodeResult.productName;
+      manufacturer = manufacturer || freeBarcodeResult.manufacturer;
     }
   }
 
-  // Step 4: Check Go-UPC barcode database
-  if (input.barcode) {
-    onProgress?.('verifying', 'Barcode Database');
-    const goUpcResult = await verifyBarcodeGoUpc(input.barcode);
-    sources.push(goUpcResult);
-    
-    if (goUpcResult.status === 'found') {
-      productName = productName || goUpcResult.productName;
-      manufacturer = manufacturer || goUpcResult.manufacturer;
-    }
+  // Step 7: Check Community Reports (Internal)
+  if (input.nafdacNumber) {
+    onProgress?.('verifying', 'Community Alerts');
+    const communityResult = await checkCommunityReports(input.nafdacNumber);
+    sources.push(communityResult);
   }
 
-  // Step 5: Fallback to mock database (DISABLED)
-  if (!productName && (input.nafdacNumber || input.barcode)) {
-    const mock = lookupMockDatabase(input.nafdacNumber, input.barcode);
-    if (mock) {
-      productName = mock.productName;
-      manufacturer = mock.manufacturer;
-      category = mock.category;
-      
-      sources.push({
-        id: 'mock_fallback',
-        name: 'Local Database',
-        status: 'found',
-        confidence: 60,
-        productName: mock.productName,
-        manufacturer: mock.manufacturer,
-        details: 'Found in local reference database',
-        icon: '💾',
-        productDetails: {
-          'Product Name': mock.productName,
-          'Manufacturer': mock.manufacturer,
-          'Category': mock.category,
-          'NAFDAC Number': mock.nafdacNumber,
-        },
-      });
-    }
-  }
-
-  // Step 6: Calculate overall result
+  // Step 8: Calculate overall result
   const sourcesChecked = sources.filter(s => s.status !== 'skipped').length;
-  const sourcesFound = sources.filter(s => s.status === 'found').length;
+  const sourcesFound = sources.filter(s => s.status === 'found' && s.id !== 'community_reports').length; // Don't count community alerts as a "positive" find
   
   const productNames = sources
-    .filter(s => s.status === 'found' && s.productName)
+    .filter(s => s.status === 'found' && s.productName && s.id !== 'community_reports')
     .map(s => s.productName?.toLowerCase().trim());
-  const crossReferenceMatch = productNames.length >= 2 && 
-    productNames.every(name => name === productNames[0]);
+  const crossReferenceMatch = productNames.length >= 2 && productNames.every(name => name === productNames[0]);
 
-  let overallStatus: VerificationStatus;
-  let overallConfidence: number;
+  let overallStatus: VerificationStatus = 'pending';
+  let overallConfidence: number = 30;
 
-  if (sourcesFound === 0 && sourcesChecked > 0) {
+  // Logic: If community flagged, immediately downgrade to warning/counterfeit
+  const communityAlert = sources.find(s => s.id === 'community_reports' && s.status === 'found');
+  const isCommunityFlagged = !!communityAlert;
+
+  if (isCommunityFlagged) {
+    if ((communityAlert.productDetails?.['Alert Level'] as string) === 'HIGH RISK') {
+      overallStatus = 'counterfeit';
+      overallConfidence = 80;
+    } else {
+      overallStatus = 'warning';
+      overallConfidence = 50;
+    }
+  } else if (sourcesFound === 0 && sourcesChecked > 0) {
     if (nafdacFormatValid) {
       overallStatus = 'warning';
       overallConfidence = 40;
@@ -689,24 +527,17 @@ export async function runMultiSourceVerification(
     overallStatus = 'warning';
     overallConfidence = 55;
   } else if (sourcesFound >= 2) {
-    if (crossReferenceMatch) {
-      overallStatus = 'safe';
-      overallConfidence = 90;
-    } else {
-      overallStatus = 'safe';
-      overallConfidence = 75;
-    }
-  } else {
-    overallStatus = 'pending';
-    overallConfidence = 30;
+    overallStatus = 'safe';
+    overallConfidence = crossReferenceMatch ? 90 : 75;
   }
 
+  // Boost confidence if NAFDAC direct match is found
   if (nafdacFormatValid && sources.some(s => s.id === 'nafdac_greenbook' && s.status === 'found')) {
     overallStatus = 'safe';
     overallConfidence = Math.max(overallConfidence, 85);
   }
 
-  const recommendations = generateRecommendations(overallStatus, sources, nafdacFormatValid);
+  const recommendations = generateRecommendations(overallStatus, sources, nafdacFormatValid, isCommunityFlagged);
 
   return {
     overallStatus,
@@ -716,7 +547,6 @@ export async function runMultiSourceVerification(
     category,
     nafdacNumber: input.nafdacNumber,
     barcode: input.barcode,
-    // Camera OCR-extracted fields passed to UI
     batchNumber: input.batchNumber,
     expiryDate: input.expiryDate,
     ocrManufacturer: input.ocrManufacturer,
@@ -736,35 +566,35 @@ export async function runMultiSourceVerification(
 function generateRecommendations(
   status: VerificationStatus,
   sources: SourceResult[],
-  nafdacFormatValid: boolean
+  nafdacFormatValid: boolean,
+  isCommunityFlagged: boolean
 ): string[] {
   const recommendations: string[] = [];
 
-  if (status === 'safe') {
-    recommendations.push('✅ This product has been verified across multiple sources.');
+  if (isCommunityFlagged) {
+    recommendations.push('🚨 COMMUNITY ALERT: Users have reported this product as suspicious.');
+    recommendations.push('Exercise extreme caution. Verify physical security features (holograms, batch stamps).');
+    recommendations.push('Report to NAFDAC immediately if you suspect counterfeit: 0800-NAFDAC-1');
+  } else if (status === 'safe') {
+    recommendations.push('✅ This product has been verified across multiple trusted sources.');
     recommendations.push('The product details match across databases, indicating authenticity.');
     recommendations.push('Always purchase from authorized dealers and reputable stores.');
   } else if (status === 'warning') {
     recommendations.push('⚠️ Limited verification data available for this product.');
     recommendations.push('This does NOT necessarily mean the product is fake.');
     recommendations.push('Many legitimate Nigerian products are not yet in global databases.');
-    
     if (!nafdacFormatValid) {
-      recommendations.push('The NAFDAC number format appears incorrect. Double-check the number on the packaging.');
+      recommendations.push('The NAFDAC number format appears incorrect. Double-check the packaging.');
     }
-    
     recommendations.push('For additional verification, visit: registration.nafdac.gov.ng');
-    recommendations.push('Contact NAFDAC: 0800-NAFDAC-1 (0800-6233-221)');
   } else if (status === 'counterfeit') {
     recommendations.push('🚨 HIGH RISK: This product shows strong signs of being counterfeit.');
     recommendations.push('DO NOT USE or consume this product.');
     recommendations.push('Report immediately to NAFDAC: 0800-NAFDAC-1 (0800-6233-221)');
-    recommendations.push('Report online: postreg.nafdac.gov.ng');
     recommendations.push('If already consumed and feeling unwell, seek medical attention immediately.');
   } else {
     recommendations.push('Unable to fully verify this product with current data.');
     recommendations.push('Try scanning the barcode instead of entering the NAFDAC number.');
-    recommendations.push('Visit registration.nafdac.gov.ng for official verification.');
   }
 
   return recommendations;
